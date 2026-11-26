@@ -175,6 +175,7 @@ Bấm **Chatbot** trên thanh đầu của giao diện.
 - **Kết quả OCR được lưu lại** theo nội dung file: đổi model embedding hay lập lại chỉ mục không phải OCR lại.
   Bấm Dừng giữa chừng thì các trang đã OCR và tài liệu đã lưu vẫn còn, lần sau làm tiếp.
 - Chọn "Không OCR" thì trang scan bị bỏ qua; tài liệu đó hiện dấu ⚠ kèm số trang chưa OCR.
+- Nút **↻** cạnh mỗi tài liệu: đọc, OCR và lập chỉ mục lại riêng tài liệu đó (khi bị lỗi hoặc OCR sai), các tài liệu khác giữ nguyên. Tài liệu đọc lỗi lần trước cũng được tự đọc lại khi bấm "Cập nhật chỉ mục".
 - Khi đang lập chỉ mục thì không chat và không chạy benchmark được (cùng dùng GPU).
 - OCR vẫn có thể đọc sai (chữ viết tay, bản scan mờ). Trong khung xem nguồn, đoạn lấy từ OCR có nhãn **OCR** để biết mà kiểm tra lại.
 

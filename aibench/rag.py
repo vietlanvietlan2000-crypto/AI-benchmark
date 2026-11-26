@@ -176,8 +176,9 @@ _OCR_RETRY = asyncio.Lock()
 
 def _cut_loop(s: str) -> str:
     """Model OCR đôi khi lặp mãi một mẩu (hay gặp nhất: một hàng bảng trống) tới khi hết số token.
-    Giữ tối đa 3 lần lặp liền nhau của cùng một khối dòng."""
-    lines = s.split("\n")
+    Giữ tối đa 3 lần lặp liền nhau của cùng một khối dòng, hoặc của cùng một mẩu chữ trong một dòng."""
+    # lặp trong một dòng, vd. "| 产品批号 | 产品批号 | 产品批号 | …"
+    lines = [re.sub(r"(.{4,200}?)\1{3,}", r"\1\1\1", ln) for ln in s.split("\n")]
     for size in range(1, 41):  # khối lặp dài 1–40 dòng
         out: list[str] = []
         i, cut = 0, False
