@@ -20,6 +20,7 @@ import io
 import json
 import re
 import sqlite3
+import threading
 import zipfile
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -41,6 +42,7 @@ VERSION = 3  # đổi cách cắt đoạn / cấu trúc dữ liệu thì tăng s
 MIN_PAGE_TEXT = 30  # trang PDF có ít hơn số ký tự này coi là trang scan, cần OCR
 OCR_SIDE = 1600  # cạnh dài nhất (px) của ảnh gửi đi OCR
 OCR_PARALLEL = 3  # số trang OCR cùng lúc (LM Studio chạy song song được nhiều yêu cầu)
+OCR_MAX_TOKENS = 6000  # chữ đọc ra tối đa mỗi trang (trang dày nhất đã gặp ~4.200 token)
 OCR_PROMPT = ("Chép lại toàn bộ chữ trong ảnh theo đúng thứ tự đọc. Bảng thì viết thành bảng Markdown. "
               "Chỉ trả về nội dung, không giải thích.")
 
@@ -50,6 +52,10 @@ Loc = list | None  # ["page", 3] | ["sheet", "Bảng giá"] | ["sec", "2. Thủ 
 # ----- bước 2: lấy chữ ----------------------------------------------------------------------------
 def _unxml(s: str) -> str:
     return s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"').replace("&apos;", "'").replace("&amp;", "&")
+
+
+# pdfium không an toàn khi nhiều luồng dùng cùng lúc (lập chỉ mục + khung xem trang gốc): mọi lệnh pdfium đi qua khóa này.
+PDFIUM_LOCK = threading.RLock()
 
 
 def _jpeg(img: Any) -> bytes:
@@ -84,14 +90,17 @@ def read_parts(path: Path) -> list[dict[str, Any]]:
         if scans:  # trang không có lớp chữ → vẽ thành ảnh để OCR
             import pypdfium2 as pdfium
 
-            pdf = pdfium.PdfDocument(str(path))
-            try:
-                for part in out:
-                    if "page" in part:
-                        w, h = pdf[part["page"] - 1].get_size()
-                        part["image"] = _jpeg(pdf[part["page"] - 1].render(scale=min(3.0, OCR_SIDE / max(w, h, 1))).to_pil())
-            finally:
-                pdf.close()
+            for part in out:
+                if "page" in part:
+                    with PDFIUM_LOCK:  # mở lại mỗi trang để luồng xem trang gốc không phải chờ cả tài liệu lớn
+                        pdf = pdfium.PdfDocument(str(path))
+                        try:
+                            pg = pdf[part["page"] - 1]
+                            w, h = pg.get_size()
+                            img = pg.render(scale=min(3.0, OCR_SIDE / max(w, h, 1))).to_pil()
+                        finally:
+                            pdf.close()
+                    part["image"] = _jpeg(img)
         return out
     if ext == ".docx":
         with zipfile.ZipFile(path) as z:
@@ -162,16 +171,57 @@ def ocr_to_text(s: str) -> str:
     return "\n".join(lines).strip()
 
 
+_OCR_RETRY = asyncio.Lock()
+
+
+def _cut_loop(s: str) -> str:
+    """Model OCR đôi khi lặp mãi một mẩu (hay gặp nhất: một hàng bảng trống) tới khi hết số token.
+    Giữ tối đa 3 lần lặp liền nhau của cùng một khối dòng."""
+    lines = s.split("\n")
+    for size in range(1, 41):  # khối lặp dài 1–40 dòng
+        out: list[str] = []
+        i, cut = 0, False
+        while i < len(lines):
+            block = lines[i:i + size]
+            reps = 1
+            while lines[i + reps * size:i + (reps + 1) * size] == block and len(block) == size:
+                reps += 1
+            if reps > 3 and any(x.strip() for x in block):
+                out += block * 3
+                i += reps * size
+                cut = True
+            else:
+                out.append(lines[i])
+                i += 1
+        if cut:
+            lines = out
+    return "\n".join(lines)
+
+
 async def ocr_image(model: str, jpeg: bytes) -> str:
-    payload = {"model": model, "temperature": 0, "max_tokens": 6000, "reasoning_effort": "none",
-               "messages": [{"role": "user", "content": [
-                   {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}},
-                   {"type": "text", "text": OCR_PROMPT}]}]}
-    async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=5)) as http:
-        r = await http.post(f"{LM_URL}/v1/chat/completions", json=payload)
+    """OCR một ảnh. Trả về bản gốc model viết ra (ocr_to_text() khi dùng)."""
+    async def call(max_tokens: int) -> httpx.Response:
+        payload = {"model": model, "temperature": 0, "max_tokens": max_tokens, "reasoning_effort": "none",
+                   "messages": [{"role": "user", "content": [
+                       {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()}},
+                       {"type": "text", "text": OCR_PROMPT}]}]}
+        async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=5)) as http:
+            return await http.post(f"{LM_URL}/v1/chat/completions", json=payload)
+
+    r = await call(OCR_MAX_TOKENS)
+    if r.status_code != 200 and "context" in r.text.lower():
+        # Hết ngữ cảnh (các trang chạy cùng lúc đều dài, hoặc model nạp với ngữ cảnh nhỏ): OCR lại trang này
+        # (khóa: các trang bị lỗi được làm lại lần lượt), lần cuối giảm số token đọc ra.
+        async with _OCR_RETRY:
+            for max_tokens in (OCR_MAX_TOKENS, OCR_MAX_TOKENS // 2):
+                r = await call(max_tokens)
+                if r.status_code == 200 or "context" not in r.text.lower():
+                    break
     if r.status_code != 200:
         raise RuntimeError(f"LM Studio trả lỗi {r.status_code} khi OCR: {r.text[:300]}")
-    return r.json()["choices"][0]["message"].get("content") or ""  # bản gốc model trả về; ocr_to_text() khi dùng
+    choice = r.json()["choices"][0]
+    text = choice["message"].get("content") or ""
+    return _cut_loop(text) if choice.get("finish_reason") == "length" else text
 
 
 # ----- bước 3: cắt đoạn ---------------------------------------------------------------------------
@@ -319,9 +369,12 @@ class Cancelled(Exception):
 
 
 async def build(embed_model: str, ocr_model: str, progress: dict[str, Any],
-                prepare_ocr: Callable[[str], Awaitable[None]], prepare_embed: Callable[[str], Awaitable[None]]) -> Index:
+                prepare_ocr: Callable[[str], Awaitable[None]], prepare_embed: Callable[[str], Awaitable[None]],
+                only: str = "") -> Index:
     """Lập chỉ mục 5 bước. `progress` được cập nhật liên tục cho giao diện; progress["cancel"] = True để dừng
-    (phần đã làm được giữ lại: trang đã OCR, tài liệu đã lưu)."""
+    (phần đã làm được giữ lại: trang đã OCR, tài liệu đã lưu).
+    `only` = đường dẫn (tương đối) một tài liệu: chỉ làm lại tài liệu đó từ đầu: đọc lại, OCR lại (bỏ kết quả OCR
+    đã lưu của model OCR đang chọn), vector hóa và lưu lại; các tài liệu khác giữ nguyên."""
     def check() -> None:
         if progress.get("cancel"):
             raise Cancelled
@@ -333,18 +386,28 @@ async def build(embed_model: str, ocr_model: str, progress: dict[str, Any],
         old = Index.load()
         files = list_files()
         names = {rel(p) for p in files}
+        if only:
+            if only not in names:
+                raise RuntimeError(f"Không tìm thấy tài liệu {only} trong thư mục Tai_lieu")
+            if old.model and old.model != embed_model:
+                raise RuntimeError(f"Chỉ mục đang dùng model {old.model}. Đổi model lập chỉ mục thì phải bấm "
+                                   "\"Cập nhật chỉ mục\" cho toàn bộ tài liệu, không làm lại riêng một tài liệu được.")
         with db:
             for gone in set(old.files) - names:  # file đã bị xoá khỏi thư mục
                 db.execute("DELETE FROM docs WHERE path=?", (gone,))
                 db.execute("DELETE FROM chunks WHERE doc=?", (gone,))
-            if old.model != embed_model:  # đổi model embedding: mọi vector cũ không dùng được nữa
+            if old.model != embed_model and not only:  # đổi model embedding: mọi vector cũ không dùng được nữa
                 db.execute("DELETE FROM docs")
                 db.execute("DELETE FROM chunks")
                 db.execute("INSERT OR REPLACE INTO meta VALUES ('model', ?)", (embed_model,))
-        todo = files if old.model != embed_model else [p for p in files if rel(p) in set(old.stale())]
+            if only and not old.model:
+                db.execute("INSERT OR REPLACE INTO meta VALUES ('model', ?)", (embed_model,))
+        todo = [p for p in files if rel(p) == only] if only else files if old.model != embed_model else [p for p in files if rel(p) in set(old.stale())]
         # Tài liệu có trang scan chưa OCR được (lần trước chưa chọn model OCR) thì làm lại khi đã có model OCR.
-        if ocr_model:
+        if ocr_model and not only:
             todo += [p for p in files if p not in todo and (old.files.get(rel(p)) or {}).get("ocr_missing")]
+        # Tài liệu lần trước đọc lỗi thì lần này đọc lại (file không đổi nên bước trên không tự chọn lại).
+        todo += [] if only else [p for p in files if p not in todo and str((old.files.get(rel(p)) or {}).get("note") or "").startswith("error")]
 
         # ---- bước 2a: đọc chữ có sẵn, tìm các trang cần OCR
         progress.update(stage="read", done=0, total=len(todo))
@@ -353,11 +416,22 @@ async def build(embed_model: str, ocr_model: str, progress: dict[str, Any],
             check()
             progress["file"] = rel(p)
             d = {"path": p, "rel": rel(p), "stat": p.stat(), "note": "", "parts": []}
-            try:
-                d["sha1"] = await asyncio.to_thread(sha1, p)
-                d["parts"] = await asyncio.to_thread(read_parts, p)
-            except Exception as e:  # noqa: BLE001
-                d["note"], d["sha1"] = f"error: {e}", ""
+            for attempt in range(2):  # lỗi tạm thời (pdfium, file đang bị chép…) thì đọc lại một lần
+                try:
+                    d["sha1"] = await asyncio.to_thread(sha1, p)
+                    d["parts"] = await asyncio.to_thread(read_parts, p)
+                    d["note"] = ""
+                    if only and d["sha1"]:  # làm lại từ đầu: bỏ kết quả OCR và vị trí chữ đã lưu của tài liệu này
+                        with db:
+                            if ocr_model:
+                                db.execute("DELETE FROM ocr WHERE sha1=? AND model=?", (d["sha1"], ocr_model))
+                            try:
+                                db.execute("DELETE FROM layout WHERE sha1=?", (d["sha1"],))
+                            except sqlite3.OperationalError:
+                                pass  # chưa có bảng layout (chưa xem trang scan nào)
+                    break
+                except Exception as e:  # noqa: BLE001
+                    d["note"], d["sha1"], d["parts"] = f"error: {e}", "", []
             docs.append(d)
             progress["done"] += 1
 

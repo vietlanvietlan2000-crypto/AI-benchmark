@@ -27,7 +27,9 @@ _index: rag.Index | None = None
 
 CTX_WANT = 16384  # ngữ cảnh khi chatbot tự nạp model (đủ để đọc trọn tài liệu vài trang)
 EMBED_CTX = 4096  # ngữ cảnh của model embedding: mỗi đoạn tài liệu chỉ dài khoảng 1.200 ký tự
-OCR_CTX = 16384  # ngữ cảnh của model OCR: ảnh 1 trang ~2.200 token + chữ đọc ra, nhân số trang OCR cùng lúc
+# Ngữ cảnh của model OCR: LM Studio chia chung ngữ cảnh cho các yêu cầu chạy song song, nên phải đủ cho
+# OCR_PARALLEL trang cùng lúc, mỗi trang = ảnh (~2.200 token) + chữ đọc ra (tối đa OCR_MAX_TOKENS) → khoảng 26.600.
+OCR_CTX = rag.OCR_PARALLEL * (2200 + rag.OCR_MAX_TOKENS) + 2048
 SYSTEM = (
     "Bạn là trợ lý tra cứu thân thiện, trả lời như một đồng nghiệp am hiểu tài liệu: tự nhiên, rõ ràng, đi thẳng vào ý chính. "
     "Thông tin thực tế (quy định, số liệu, thông số, quy trình…) chỉ lấy từ các NGUỒN THAM KHẢO được đánh số trong tin nhắn; "
@@ -110,6 +112,7 @@ async def build_index(body: dict[str, Any]) -> dict[str, Any]:
         return {"ok": True}
     _check_idle()
     model, ocr_model = str(body.get("embed_model") or ""), str(body.get("ocr_model") or "")
+    only = str(body.get("path") or "")  # có đường dẫn: chỉ đọc, OCR và lập chỉ mục lại riêng tài liệu này
     if not model:
         raise HTTPException(400, "Chưa chọn model embedding")
     indexing.update(running=True, stage="scan", done=0, total=0, file="", error=None, cancel=False)
@@ -127,8 +130,12 @@ async def build_index(body: dict[str, Any]) -> dict[str, Any]:
         for x in models:
             if x.get("state") == "loaded" and x["id"] != m:
                 await _lms("unload", x["id"], timeout=120)
+        want = min(OCR_CTX, info.get("max_context_length") or OCR_CTX)
+        if info.get("state") == "loaded" and int(info.get("loaded_context_length") or 0) < want:
+            await _lms("unload", m, timeout=120)  # đang nạp với ngữ cảnh nhỏ hơn mức cần: nạp lại
+            info["state"] = "not-loaded"
         if info.get("state") != "loaded":
-            await _lms("load", m, "-y", "-c", str(min(OCR_CTX, info.get("max_context_length") or OCR_CTX)))
+            await _lms("load", m, "-y", "-c", str(want))
 
     async def prepare_embed(m: str) -> None:
         if ocr_model and ocr_model != m:  # OCR xong thì gỡ model OCR để nhường VRAM
@@ -141,7 +148,7 @@ async def build_index(body: dict[str, Any]) -> dict[str, Any]:
     async def work() -> None:
         global _index
         try:
-            _index = await rag.build(model, ocr_model, indexing, prepare_ocr, prepare_embed)
+            _index = await rag.build(model, ocr_model, indexing, prepare_ocr, prepare_embed, only=only)
         except rag.Cancelled:
             indexing["error"] = "Đã dừng. Phần đã làm (trang đã OCR, tài liệu đã lưu) được giữ lại, bấm Cập nhật chỉ mục để làm tiếp."
         except Exception as e:  # noqa: BLE001

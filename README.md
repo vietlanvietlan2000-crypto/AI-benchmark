@@ -44,6 +44,26 @@ Nếu server LM Studio chưa bật: bấm nút "Khởi động server" trên gia
 
 Kết quả mỗi lần chạy lưu thành file JSON trong `results/` và hiện ở mục Lịch sử.
 
+## Lưu kết quả lên Google Drive
+
+Kết quả vẫn nằm trong thư mục `results/` trên máy. Ở mục Lịch sử có thêm:
+
+- **☁ Đẩy lên cloud:** chép lên thư mục Google Drive các kết quả đang tick; không tick dòng nào thì chép mọi kết quả đang hiện
+  theo bộ lọc. Kết quả đã có trên cloud và giống hệt thì bỏ qua. Dòng đã có trên cloud mang dấu ☁.
+- **⤓ Lấy từ cloud:** chép về `results/` các kết quả trên cloud mà máy chưa có (không ghi đè kết quả trên máy).
+
+**Cài một lần** (bấm **⚙ Cài đặt cloud** để xem hướng dẫn ngay trên giao diện):
+
+1. Bấm **Sao chép script**, mở https://script.google.com bằng tài khoản Google có quyền sửa thư mục Drive, tạo dự án mới,
+   xóa nội dung có sẵn, dán script vào và bấm Lưu. Script (`aibench/cloud_script.gs`) đã điền sẵn thư mục Drive và khóa bí mật của máy.
+2. **Triển khai → Tùy chọn triển khai mới → Ứng dụng web**; Thực thi với tư cách: **Tôi**; Người có quyền truy cập: **Bất kỳ ai**.
+   Bấm Triển khai và cho phép quyền Google Drive.
+3. Chép **URL ứng dụng web** (`https://script.google.com/macros/s/…/exec`) dán vào ô trong AI Bench, bấm **Lưu**.
+
+Link script và khóa lưu trong `cloud.json` (không đưa lên GitHub). Không có khóa thì không ai đọc/ghi được dù biết link.
+Máy khác muốn dùng chung thư mục: chép `cloud.json` sang, hoặc cài thêm một script cho máy đó.
+Thư mục Drive đặt trong `aibench/cloud.py` (`FOLDER_ID`).
+
 ## Điện năng tiêu thụ
 
 Mọi chức năng đều đo lượng điện GPU tiêu thụ (Wh), tính bằng cách cộng dồn công suất × thời gian từ các mẫu
