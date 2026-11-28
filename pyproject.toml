@@ -2,7 +2,7 @@
 name = "aibench"
 version = "0.1.0"
 description = "Benchmark hiệu năng GPU chạy AI qua LM Studio, mở rộng được bằng module"
-requires-python = ">=3.11"
+requires-python = ">=3.11,<3.15"
 dependencies = [
     "fastapi>=0.110",
     "uvicorn>=0.29",
