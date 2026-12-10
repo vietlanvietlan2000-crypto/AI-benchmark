@@ -17,13 +17,12 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .engine import detect
-from .gpu import GpuMonitor, gpu_info
+from .gpu import GpuMonitor, gpus_info
 from .lmstudio import LMStudio
 
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS_DIR = ROOT / "results"
 LM_URL = os.environ.get("AIBENCH_LM_URL", "http://localhost:1234")
-GPU_INDEX = int(os.environ.get("AIBENCH_GPU_INDEX", "0"))
 
 
 @dataclass
@@ -165,7 +164,7 @@ async def run_module(
     params = mod.coerce(raw_params)
 
     lm = LMStudio(LM_URL)
-    gpu = GpuMonitor(GPU_INDEX)
+    gpu = GpuMonitor()
     started = datetime.now()
     t0 = time.perf_counter()
     gpu.start()
@@ -198,7 +197,7 @@ async def run_module(
         "params": params,
         "started_at": started.isoformat(timespec="seconds"),
         "duration_s": round(time.perf_counter() - t0, 1),
-        "gpu": gpu_info(GPU_INDEX),
+        "gpu": gpus_info(gpu.active()),  # GPU đã chạy model (có thể là GPU Dock cắm ngoài)
         "engine": engine,
         "model_info": model_info,
         "result": result,

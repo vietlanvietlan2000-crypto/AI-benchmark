@@ -13,7 +13,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
-from .core import GPU_INDEX, LM_URL, ROOT, list_results, load_result, modules, run_module
+from .core import LM_URL, ROOT, list_results, load_result, modules, run_module
 from .engine import engine_status, ram_total_mb
 from .gpu import gpu_info
 from . import chat, cloud, history
@@ -66,7 +66,7 @@ async def status() -> dict[str, Any]:
     return {
         "lmstudio": {"url": LM_URL, "up": up},
         "models": models,
-        "gpu": await asyncio.to_thread(gpu_info, GPU_INDEX),
+        "gpu": await asyncio.to_thread(gpu_info),
         "engine": await engine_status(),
         "ram_total_mb": ram_total_mb(),
         "running_job": running["id"] if running else None,

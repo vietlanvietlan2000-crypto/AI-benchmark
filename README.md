@@ -281,7 +281,9 @@ Invoice_Ana/           Ảnh hóa đơn, file Excel mẫu, file kết quả
 results/               Kết quả đã lưu
 ```
 
-Cấu hình qua biến môi trường: `AIBENCH_LM_URL` (mặc định `http://localhost:1234`), `AIBENCH_GPU_INDEX` (mặc định `0`).
+Cấu hình qua biến môi trường: `AIBENCH_LM_URL` (mặc định `http://localhost:1234`), `AIBENCH_GPU_INDEX` (số thứ tự GPU theo `nvidia-smi -L`; mặc định là GPU nhiều VRAM nhất).
+
+Máy có nhiều GPU (vd. card lắp sẵn + GPU Dock cắm ngoài): khi chạy benchmark, app đo mọi GPU và chỉ tính GPU mà VRAM tăng lên (GPU đang chạy model). Chọn GPU nào chạy model thì chỉnh trong LM Studio (⚙ Hardware → GPU).
 
 ## Thêm tính năng mới
 

@@ -506,7 +506,7 @@ const T = {
     result: "Kết quả", history: "Lịch sử", lmStartBtn: "Khởi động server",
     noResult: "Chưa có kết quả. Chọn model rồi bấm Chạy, hoặc chọn một lần chạy trong lịch sử.",
     lmUp: n => `LM Studio đang chạy (${n} model)`, lmDown: "LM Studio chưa bật server", lost: "Mất kết nối AI Bench",
-    lmStarting: "Đang khởi động LM Studio…", gpuNone: "Không tìm thấy GPU NVIDIA (nvidia-smi)", gpuPower: w => `đang dùng ${w} W`,
+    lmStarting: "Đang khởi động LM Studio…", gpuNone: "Không tìm thấy GPU NVIDIA (nvidia-smi)", gpuPower: w => `đang dùng ${w} W`, gpuOthers: x => `GPU khác: ${x}`, gpuOthersTip: "Máy có nhiều GPU. Thanh này hiện GPU nhiều VRAM nhất; khi chạy benchmark, app tự đo đúng GPU đang chạy model.",
     loaded: " (đã nạp)", vision: " · thị giác", noModel: "(chưa có model – hãy bật server LM Studio)",
     runN: (n, u) => `Chạy ${n} ${u}`, running: "Đang chạy…",
     liveTitle: "AI đang xem (ảnh mới nhất ở đầu) · bấm vào ảnh để phóng to",
@@ -641,7 +641,7 @@ const T = {
     result: "Results", history: "History", lmStartBtn: "Start server",
     noResult: "No results yet. Pick a model and press Run, or select a past run from the history.",
     lmUp: n => `LM Studio is running (${n} models)`, lmDown: "LM Studio server is not running", lost: "Lost connection to AI Bench",
-    lmStarting: "Starting LM Studio…", gpuNone: "No NVIDIA GPU found (nvidia-smi)", gpuPower: w => `drawing ${w} W`,
+    lmStarting: "Starting LM Studio…", gpuNone: "No NVIDIA GPU found (nvidia-smi)", gpuPower: w => `drawing ${w} W`, gpuOthers: x => `other GPUs: ${x}`, gpuOthersTip: "This PC has several GPUs. This bar shows the one with the most VRAM; benchmarks measure whichever GPU actually runs the model.",
     loaded: " (loaded)", vision: " · vision", noModel: "(no models – start the LM Studio server)",
     runN: (n, u) => `Run ${n} ${u}`, running: "Running…",
     liveTitle: "What the AI is looking at (newest first) · click an image to enlarge",
@@ -996,8 +996,10 @@ function paintStatus() {
   if (!g) return;
   $("gpuText").textContent = g.name
     ? `${g.name} · ${fmt(g.vram_used_mb)} / ${fmt(g.vram_total_mb)} MB VRAM` +
-      (g.power_w != null ? ` · ${t("gpuPower", fmt(Math.round(g.power_w)))}` : "") + ` · driver ${g.driver}`
+      (g.power_w != null ? ` · ${t("gpuPower", fmt(Math.round(g.power_w)))}` : "") + ` · driver ${g.driver}` +
+      (g.others ? ` · ${t("gpuOthers", g.others.map(x => x.name.replace(/^NVIDIA (GeForce )?/, "")).join(", "))}` : "")
     : t("gpuNone");
+  $("gpuText").title = g.others ? t("gpuOthersTip") : "";
 }
 // Các nút chạy nhanh bật/tắt theo nút Chạy.
 const syncQuick = () => document.querySelectorAll(".quick button").forEach(b => { b.disabled = $("run").disabled; });
