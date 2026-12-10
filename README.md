@@ -1,6 +1,6 @@
 # AI Bench
 
-Phần mềm đo hiệu năng card đồ họa (VGA) khi chạy AI, dùng LM Studio làm nền chạy model.
+Phần mềm đo hiệu năng card đồ họa (VGA) khi chạy AI. Chạy model bằng **LM Studio** hoặc **Ollama** (chọn lúc cài, đổi được trong app).
 Thiết kế theo dạng module để sau này thêm tính năng khác (phân tích email, chat, đọc ảnh X-quang...).
 
 ## Cài đặt (Windows 10/11)
@@ -16,19 +16,22 @@ Trình cài đặt hiện tiến độ từng bước và hỏi bạn ở nhữn
 | Bước | Việc làm |
 |---|---|
 | Tải về | Chọn thư mục cài, tải mã nguồn, cài `uv`, Python và thư viện |
+| Chọn runtime | LM Studio hoặc Ollama (lưu ở `runtime.json`) |
 | 1. Phần cứng | Đọc GPU, VRAM, RAM, dung lượng trống từng ổ đĩa |
-| 2. Phần mềm | Kiểm tra driver NVIDIA, LM Studio, lệnh `lms`, server LM Studio; thiếu LM Studio thì hỏi rồi cài bằng `winget` |
-| 3. Nơi lưu model | Cho đổi thư mục model của LM Studio sang ổ khác khi ổ hiện tại sắp đầy |
+| 2. Phần mềm | Kiểm tra driver NVIDIA và runtime đã chọn (LM Studio + lệnh `lms`, hoặc Ollama), bật server; thiếu runtime thì hỏi rồi cài bằng `winget` |
+| 3. Nơi lưu model | Cho đổi thư mục model của runtime sang ổ khác khi ổ hiện tại sắp đầy (Ollama: biến `OLLAMA_MODELS`) |
 | 4. Model | Gợi ý model hợp với VRAM/RAM của máy và tải những model bạn chọn |
 | 5. Hoàn tất | Tạo lối tắt ngoài Desktop, mở ứng dụng |
 
 Chạy lại lệnh trên để cập nhật bản mới (kết quả đo trong `results/` được giữ nguyên).
-Chạy lại riêng phần kiểm tra máy và tải model: `uv run python -m aibench setup` (thêm `--lang en` để dùng tiếng Anh).
-Danh sách model gợi ý nằm ở `aibench/catalog.json`. Driver NVIDIA không tự cài được, cần tải tại https://www.nvidia.com/drivers.
+Chạy lại riêng phần kiểm tra máy và tải model: `uv run python -m aibench setup` (thêm `--lang en` để dùng tiếng Anh,
+`--runtime ollama` hoặc `--runtime lmstudio` để khỏi hỏi runtime). Cài bằng lệnh `irm … | iex` mà muốn chọn sẵn runtime:
+đặt `$env:AIBENCH_RUNTIME = "ollama"` trước khi chạy.
+Danh sách model gợi ý nằm ở `aibench/catalog.json` (LM Studio) và `aibench/catalog_ollama.json` (Ollama). Driver NVIDIA không tự cài được, cần tải tại https://www.nvidia.com/drivers.
 
 ## Chạy
 
-Cần có: LM Studio (kèm lệnh `lms`), [uv](https://docs.astral.sh/uv/), driver NVIDIA (`nvidia-smi`) — trình cài đặt ở trên lo các thứ này.
+Cần có: LM Studio (kèm lệnh `lms`) hoặc Ollama, [uv](https://docs.astral.sh/uv/), driver NVIDIA (`nvidia-smi`) — trình cài đặt ở trên lo các thứ này.
 
 - **Giao diện web:** bấm đúp `run.bat`, hoặc `uv run python -m aibench serve` rồi mở http://127.0.0.1:8765
 - **Dòng lệnh:**
@@ -40,7 +43,29 @@ uv run python -m aibench run gpu_benchmark -p model=openai/gpt-oss-20b -p runs=3
 uv run python -m aibench run vision_benchmark -p model=google/gemma-4-e4b
 ```
 
-Nếu server LM Studio chưa bật: bấm nút "Khởi động server" trên giao diện, hoặc chạy `lms server start`.
+Nếu server chưa bật: bấm nút "Khởi động server" trên giao diện, hoặc chạy `lms server start` (LM Studio) / mở ứng dụng Ollama.
+
+### Chọn runtime: LM Studio hay Ollama
+
+Ô chọn runtime nằm trên thanh trạng thái (cạnh đèn trạng thái). Đổi runtime thì:
+- model đang nạp của runtime cũ được gỡ khỏi VRAM để runtime mới có chỗ;
+- danh sách model, thư mục model và các hướng dẫn trên giao diện đổi theo runtime;
+- chatbot: chỉ mục tài liệu lập bằng model embedding của runtime cũ (tên model mỗi runtime khác nhau), nên chọn model
+  embedding của runtime mới rồi bấm "Cập nhật chỉ mục";
+- mỗi kết quả benchmark ghi runtime đã dùng (cột GPU trong Lịch sử, bảng so sánh), để so sánh cùng model, cùng GPU
+  giữa LM Studio và Ollama.
+
+Khác nhau đáng chú ý:
+
+| | LM Studio | Ollama |
+|---|---|---|
+| Tải model | Giao diện LM Studio hoặc `lms get` | `ollama pull gemma3:4b` (thư viện ollama.com) |
+| Ngữ cảnh | Đặt lúc nạp model (`lms load -c`) | Gửi kèm mỗi yêu cầu (`num_ctx`), app tự giữ đúng con số để Ollama không nạp lại |
+| Chạy song song | Các yêu cầu chia chung ngữ cảnh đã nạp | Mỗi yêu cầu có ngữ cảnh riêng (`OLLAMA_NUM_PARALLEL`) |
+| Chọn GPU | LM Studio → ⚙ Hardware → GPU | Biến `CUDA_VISIBLE_DEVICES` trước khi mở Ollama |
+| Model OCR | `chandra-ocr-2` | Bản `-instruct` của Qwen-VL, vd. `qwen3-vl:8b-instruct` (bản thường chỉ suy nghĩ, không chép chữ) |
+
+Biến môi trường `AIBENCH_RUNTIME=lmstudio|ollama` ghi đè lựa chọn (ô chọn trên giao diện bị khóa).
 
 Kết quả mỗi lần chạy lưu thành file JSON trong `results/` và hiện ở mục Lịch sử.
 
@@ -268,7 +293,9 @@ Chỉ mục và kết quả OCR lưu ở `rag_index/index.db`.
 ```
 aibench/
   core.py              Module, Param, Context, tự nạp module, chạy và lưu kết quả
+  runtime.py           Chọn runtime (LM Studio / Ollama), lưu ở runtime.json
   lmstudio.py          Gọi LM Studio (stream, đo TTFT/tok/s), nạp/gỡ model qua lệnh lms
+  ollama.py            Gọi Ollama (API gốc), cùng các hàm với lmstudio.py
   gpu.py               Lấy mẫu GPU bằng nvidia-smi (%, VRAM, nhiệt độ, công suất)
   server.py            API + chạy job nền (FastAPI)
   __main__.py          Dòng lệnh
@@ -281,9 +308,10 @@ Invoice_Ana/           Ảnh hóa đơn, file Excel mẫu, file kết quả
 results/               Kết quả đã lưu
 ```
 
-Cấu hình qua biến môi trường: `AIBENCH_LM_URL` (mặc định `http://localhost:1234`), `AIBENCH_GPU_INDEX` (số thứ tự GPU theo `nvidia-smi -L`; mặc định là GPU nhiều VRAM nhất).
+Cấu hình qua biến môi trường: `AIBENCH_RUNTIME` (`lmstudio` / `ollama`), `AIBENCH_LM_URL` (mặc định `http://localhost:1234`),
+`AIBENCH_OLLAMA_URL` (mặc định `http://127.0.0.1:11434`), `AIBENCH_GPU_INDEX` (số thứ tự GPU theo `nvidia-smi -L`; mặc định là GPU nhiều VRAM nhất).
 
-Máy có nhiều GPU (vd. card lắp sẵn + GPU Dock cắm ngoài): khi chạy benchmark, app đo mọi GPU và chỉ tính GPU mà VRAM tăng lên (GPU đang chạy model). Chọn GPU nào chạy model thì chỉnh trong LM Studio (⚙ Hardware → GPU).
+Máy có nhiều GPU (vd. card lắp sẵn + GPU Dock cắm ngoài): khi chạy benchmark, app đo mọi GPU và chỉ tính GPU mà VRAM tăng lên (GPU đang chạy model). Model đã nạp sẵn từ trước thì app xem tiến trình `llama-server.exe` đang dùng GPU nào. Chọn GPU nào chạy model thì chỉnh trong LM Studio (⚙ Hardware → GPU) hoặc đặt `CUDA_VISIBLE_DEVICES` cho Ollama.
 
 ## Thêm tính năng mới
 

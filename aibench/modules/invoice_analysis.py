@@ -221,7 +221,7 @@ class InvoiceAnalysis(Module):
                         model,
                         [{"role": "user", "content": [{"type": "text", "text": PROMPT},
                                                       {"type": "image_url", "image_url": {"url": card["src"]}}]}],
-                        max_tokens=p.get("max_tokens") or -1,  # -1 = LM Studio không giới hạn (chỉ dừng khi đầy ngữ cảnh)
+                        max_tokens=p.get("max_tokens") or -1,  # -1 = không giới hạn (chỉ dừng khi đầy ngữ cảnh)
                         response_format={"type": "json_schema",
                                          "json_schema": {"name": "invoice", "strict": True, "schema": SCHEMA}},
                         should_stop=looping,

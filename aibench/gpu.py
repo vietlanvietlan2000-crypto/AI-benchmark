@@ -4,6 +4,8 @@ Máy có thể có nhiều GPU (vd. card lắp sẵn + GPU Dock cắm ngoài). T
 thứ tự LM Studio dùng (card mạnh trước), nên không đoán theo số thứ tự:
   - GPU chính (hiện trên thanh trạng thái, dùng để gợi ý model) = GPU nhiều VRAM nhất, trừ khi đặt AIBENCH_GPU_INDEX.
   - Khi chạy benchmark, đo mọi GPU rồi chỉ tính các GPU mà VRAM tăng lên trong lúc chạy (tức là GPU đang chạy model).
+    Model đã nạp sẵn từ trước (VRAM không tăng) thì xem tiến trình llama-server.exe (LM Studio và Ollama đều chạy
+    model trong tiến trình này) đang dùng GPU nào.
 """
 from __future__ import annotations
 
@@ -92,6 +94,23 @@ def gpus_info(indexes: list[int]) -> dict[str, Any]:
             "indexes": [g["index"] for g in sel]}
 
 
+def runner_gpus() -> list[int]:
+    """GPU có tiến trình llama-server.exe (nơi LM Studio / Ollama chạy model) đang dùng. [] nếu không thấy."""
+    if not shutil.which("nvidia-smi"):
+        return []
+    try:
+        def q(*args: str) -> list[list[str]]:
+            out = subprocess.run(["nvidia-smi", *args, "--format=csv,noheader"], capture_output=True, text=True,
+                                 timeout=10, creationflags=_NO_WINDOW).stdout
+            return [[x.strip() for x in ln.split(",")] for ln in out.splitlines() if ln.strip()]
+
+        idx = {p[1]: int(p[0]) for p in q("--query-gpu=index,uuid") if len(p) == 2 and p[0].isdigit()}
+        return sorted({idx[p[0]] for p in q("--query-compute-apps=gpu_uuid,process_name")
+                       if len(p) == 2 and p[0] in idx and "llama-server" in p[1].lower()})
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
 class GpuMonitor:
     """Lấy mẫu mọi GPU liên tục ở luồng nền; các số đo chỉ tính GPU đang chạy model (xem active()).
 
@@ -104,6 +123,7 @@ class GpuMonitor:
         self.ticks: list[dict[str, Any]] = []  # {"t": ..., "g": {index: (util, vram, temp, power)}}
         self._proc: subprocess.Popen | None = None
         self._t0 = 0.0
+        self._runner: list[int] | None = None  # GPU của tiến trình chạy model, hỏi 1 lần khi cần
 
     @property
     def available(self) -> bool:
@@ -157,7 +177,11 @@ class GpuMonitor:
                     lo[idx] = min(lo.get(idx, vram), vram)
                     hi[idx] = max(hi.get(idx, vram), vram)
         act = sorted(i for i in hi if hi[i] - lo[i] > _ACTIVE_MB)
-        return act or [self.index if self.index is not None else 0]
+        if act:
+            return act
+        if self._runner is None and self.ticks:  # model nạp sẵn từ trước: VRAM không tăng
+            self._runner = [i for i in runner_gpus() if i in hi]
+        return self._runner or [self.index if self.index is not None else 0]
 
     @property
     def samples(self) -> list[dict[str, float | None]]:

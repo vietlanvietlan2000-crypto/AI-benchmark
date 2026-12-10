@@ -7,7 +7,6 @@ from __future__ import annotations
 import asyncio
 import importlib
 import json
-import os
 import pkgutil
 import re
 import time
@@ -18,18 +17,17 @@ from typing import Any, Callable
 
 from .engine import detect
 from .gpu import GpuMonitor, gpus_info
-from .lmstudio import LMStudio
+from . import runtime as rt
 
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS_DIR = ROOT / "results"
-LM_URL = os.environ.get("AIBENCH_LM_URL", "http://localhost:1234")
 
 
 @dataclass
 class Param:
     """Một tham số của module. Giao diện web tự vẽ form từ danh sách này.
 
-    type: "model" (chọn model LM Studio) | "int" | "bool" | "text" | "textarea" | "select"
+    type: "model" (chọn model của runtime đang dùng: LM Studio hoặc Ollama) | "int" | "bool" | "text" | "textarea" | "select"
     """
 
     key: str
@@ -49,7 +47,7 @@ class Param:
 class Context:
     """Những thứ module được dùng khi chạy."""
 
-    lm: LMStudio
+    lm: Any  # LMStudio hoặc Ollama (runtime.client())
     gpu: GpuMonitor
     log: Callable[[str], None]
     progress: Callable[[float], None]  # 0.0 → 1.0
@@ -117,7 +115,7 @@ async def ensure_loaded(ctx: Context, model: str, unload_others: bool = True) ->
     """Đảm bảo model đã nạp. Trả về (thông tin model, thời gian nạp tính bằng giây hoặc None nếu đã nạp sẵn)."""
     info = next((m for m in await ctx.lm.list_models() if m.get("id") == model), None)
     if info is None:
-        raise RuntimeError(f"LM Studio không có model '{model}'")
+        raise RuntimeError(ctx.lm.missing(model))
     if info.get("state") == "loaded":
         ctx.log(f"Model {model} đã nạp sẵn (bỏ qua đo thời gian nạp)")
         return info, None
@@ -163,7 +161,7 @@ async def run_module(
         raise ValueError(f"Không có module '{module_id}'")
     params = mod.coerce(raw_params)
 
-    lm = LMStudio(LM_URL)
+    lm = rt.client()
     gpu = GpuMonitor()
     started = datetime.now()
     t0 = time.perf_counter()
@@ -197,6 +195,7 @@ async def run_module(
         "params": params,
         "started_at": started.isoformat(timespec="seconds"),
         "duration_s": round(time.perf_counter() - t0, 1),
+        "runtime": rt.name(),  # LM Studio hay Ollama: cùng model, cùng GPU nhưng tốc độ có thể khác
         "gpu": gpus_info(gpu.active()),  # GPU đã chạy model (có thể là GPU Dock cắm ngoài)
         "engine": engine,
         "model_info": model_info,
@@ -228,6 +227,7 @@ def list_results() -> list[dict[str, Any]]:
                 "started_at": r.get("started_at"),
                 "duration_s": r.get("duration_s"),
                 "gpu": (r.get("gpu") or {}).get("name"),
+                "runtime": r.get("runtime") or "LM Studio",  # kết quả cũ (trước khi có Ollama) đều chạy bằng LM Studio
                 "summary": (r.get("result") or {}).get("summary", [])[:5],
             }
         )

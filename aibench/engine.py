@@ -1,4 +1,7 @@
-"""Phát hiện LM Studio đang chạy model bằng GPU hay CPU (Windows).
+"""Phát hiện runtime (LM Studio / Ollama) đang chạy model bằng GPU hay CPU (Windows).
+
+Ollama báo thẳng qua /api/ps: `size` là tổng bộ nhớ model chiếm, `size_vram` là phần nằm trên GPU
+(size_vram ≈ size: chạy hết bằng GPU; nhỏ hơn: một phần chạy bằng CPU; 0: chỉ CPU).
 
 LM Studio chạy mỗi model GGUF trong 1 tiến trình `llama-server.exe`. Từ tiến trình đó ta biết:
   - backend (CUDA / Vulkan / chỉ CPU)  ← tên thư mục backend trong đường dẫn file exe
@@ -96,8 +99,32 @@ def _describe(p: dict[str, Any]) -> dict[str, Any]:
             "ram_mb": _mb(p.get("ram"))}
 
 
+def _detect_ollama() -> dict[str, Any]:
+    import httpx
+
+    from .ollama import OLLAMA_URL, ctx_of
+
+    try:
+        ps = httpx.get(f"{OLLAMA_URL}/api/ps", timeout=5).json().get("models", [])
+    except (httpx.HTTPError, ValueError):
+        return {"mode": "unknown"}
+    if not ps:
+        return {"mode": "idle"}
+    m = max(ps, key=lambda x: x.get("size") or 0)
+    size, vram = m.get("size") or 0, m.get("size_vram") or 0
+    mode = "cpu" if vram <= 0 else "spill" if vram < size * 0.97 else "gpu"
+    return {"mode": mode, "backend": "Ollama" if vram else "CPU", "model": m.get("name"), "gpu_layers": None,
+            "ctx": m.get("context_length") or ctx_of(m.get("name", "")), "vram_mb": round(vram / _MB),
+            "shared_mb": round((size - vram) / _MB) if mode == "spill" else 0, "ram_mb": round(size / _MB),
+            "gpu_pct": round(vram / size * 100) if size else 0, "runtime": "ollama"}
+
+
 def detect() -> dict[str, Any]:
     """Trả {"mode": "gpu"|"spill"|"cpu"|"idle"|"unknown", ...} cho model đang nạp (model lớn nhất nếu có nhiều)."""
+    from .runtime import is_ollama
+
+    if is_ollama():
+        return _detect_ollama()
     if sys.platform != "win32":
         return {"mode": "unknown"}
     try:
@@ -114,14 +141,16 @@ def detect() -> dict[str, Any]:
     return max(engines, key=lambda e: (e["vram_mb"] or 0) + (e["shared_mb"] or 0) + (e["ram_mb"] or 0))
 
 
-_cache: dict[str, Any] = {"t": 0.0, "v": {"mode": "unknown"}}
+_cache: dict[str, Any] = {"t": 0.0, "v": {"mode": "unknown"}, "rt": ""}
 _lock = asyncio.Lock()
 
 
 async def engine_status(fresh: bool = False) -> dict[str, Any]:
     """Như detect() nhưng có nhớ tạm, dùng cho /api/status (được hỏi vài giây 1 lần)."""
     async with _lock:
-        if fresh or time.monotonic() - _cache["t"] > TTL_S:
+        from .runtime import current
+
+        if fresh or time.monotonic() - _cache["t"] > TTL_S or _cache["rt"] != current():
             _cache["v"] = await asyncio.to_thread(detect)
-            _cache["t"] = time.monotonic()
+            _cache["t"], _cache["rt"] = time.monotonic(), current()
         return _cache["v"]

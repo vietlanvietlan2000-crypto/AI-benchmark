@@ -13,12 +13,13 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
-from .core import LM_URL, ROOT, list_results, load_result, modules, run_module
+from .core import ROOT, list_results, load_result, modules, run_module
 from .engine import engine_status, ram_total_mb
 from .gpu import gpu_info
 from . import chat, cloud, history
+from . import runtime as rt
 from . import setup as st
-from .lmstudio import LMStudio
+from .lmstudio import LMStudio, lmstudio_app
 
 app = FastAPI(title="AI Bench")
 WEB = Path(__file__).parent / "web"
@@ -56,15 +57,18 @@ async def logo_mark() -> FileResponse:
 
 @app.get("/api/status")
 async def status() -> dict[str, Any]:
-    lm = LMStudio(LM_URL)
+    lm = rt.client()
     try:
         up = await lm.is_up()
         models = await lm.list_models() if up else []
+        version = await lm.version() if up else ""
+    except Exception:  # noqa: BLE001 - runtime đang khởi động / trả lỗi: coi như chưa chạy
+        up, models, version = False, [], ""
     finally:
         await lm.close()
     running = _running()
     return {
-        "lmstudio": {"url": LM_URL, "up": up},
+        "runtime": {**rt.info(), "up": up, "version": version},
         "models": models,
         "gpu": await asyncio.to_thread(gpu_info),
         "engine": await engine_status(),
@@ -73,47 +77,77 @@ async def status() -> dict[str, Any]:
     }
 
 
-@app.post("/api/lmstudio/start")
-async def start_lmstudio() -> dict[str, Any]:
+def _check_idle() -> None:
+    if _running():
+        raise HTTPException(409, "Đang có một bài test chạy, hãy đợi hoặc huỷ nó trước")
+    if chat.indexing["running"]:
+        raise HTTPException(409, "Đang lập chỉ mục tài liệu, hãy đợi xong hoặc bấm Dừng")
+
+
+@app.put("/api/runtime")
+async def set_runtime(body: dict[str, Any]) -> dict[str, Any]:
+    """Đổi runtime chạy model (LM Studio / Ollama). Model của runtime cũ vẫn nằm trong bộ nhớ: gỡ trước khi đổi
+    để runtime mới có đủ VRAM."""
+    new = str(body.get("runtime") or "")
+    if new not in rt.NAMES:
+        raise HTTPException(400, "Runtime không hợp lệ")
+    if rt.info()["env"]:
+        raise HTTPException(409, "Runtime đang được đặt cố định bằng biến môi trường AIBENCH_RUNTIME")
+    _check_idle()
+    if new != rt.current():
+        old = rt.client()
+        try:
+            if body.get("unload", True) and await old.is_up():
+                await old.unload_all()
+        except Exception:  # noqa: BLE001 - không gỡ được model cũ thì vẫn đổi runtime
+            pass
+        finally:
+            await old.close()
+        rt.set_current(new)
+    return {"ok": True, **rt.info()}
+
+
+@app.post("/api/runtime/start")
+async def start_runtime() -> dict[str, Any]:
     try:
-        await LMStudio.start_server()
+        if rt.is_ollama():
+            from .ollama import Ollama
+
+            await Ollama.start_server()
+        else:
+            await LMStudio.start_server()
     except Exception as e:  # noqa: BLE001
         raise HTTPException(500, str(e)) from e
     return {"ok": True}
 
 
-@app.post("/api/lmstudio/unload")
+@app.post("/api/runtime/unload")
 async def unload_models() -> dict[str, Any]:
     """Gỡ mọi model đang nạp khỏi bộ nhớ để nhường VRAM cho model khác."""
     if _running():
         raise HTTPException(409, "Đang có một bài test chạy, hãy đợi hoặc huỷ nó trước")
+    lm = rt.client()
     try:
-        await LMStudio.unload_all()
+        await lm.unload_all()
     except Exception as e:  # noqa: BLE001
         raise HTTPException(500, str(e)) from e
+    finally:
+        await lm.close()
     return {"ok": True}
 
 
-# ---- thư mục model của LM Studio ---------------------------------------------------------------
-def _count_models(folder: Path) -> int:
-    """Số model trong thư mục (bố cục LM Studio: <nhà phát hành>/<model>/*.gguf; không tính file mmproj)."""
-    try:
-        return sum(1 for f in folder.glob("*/*/*.gguf") if not f.name.lower().startswith("mmproj"))
-    except OSError:
-        return 0
-
-
+# ---- thư mục model của runtime --------------------------------------------------------------------
 def _model_dirs() -> dict[str, Any]:
-    cur = st.models_dir()
-    cands = [st.LMS_HOME / "models", cur, *(Path(root) / "LM Studio Models" for root, _f, _t in st.drives())]
+    cur, default = st.models_dir(), st.default_models_dir()
+    cands = [default, cur, *(Path(root) / st.models_folder_name() for root, _f, _t in st.drives())]
     seen: dict[str, Path] = {}
     for p in cands:
         if p == cur or p.is_dir():
             seen.setdefault(str(p).lower().rstrip("\\/"), p)
     key = str(cur).lower().rstrip("\\/")
     return {"current": str(cur), "dirs": [
-        {"path": str(p), "models": _count_models(p), "free_gb": round(st.free_gb(p)), "current": k == key,
-         "default": p == st.LMS_HOME / "models"} for k, p in seen.items()]}
+        {"path": str(p), "models": st.count_models(p), "free_gb": round(st.free_gb(p)), "current": k == key,
+         "default": p == default} for k, p in seen.items()]}
 
 
 @app.get("/api/model-dirs")
@@ -122,7 +156,7 @@ async def model_dirs() -> dict[str, Any]:
 
 
 async def _lm_ids() -> set[str] | None:
-    lm = LMStudio(LM_URL)
+    lm = rt.client()
     try:
         return {m["id"] for m in await lm.list_models()} if await lm.is_up() else None
     except Exception:  # noqa: BLE001
@@ -133,12 +167,25 @@ async def _lm_ids() -> set[str] | None:
 
 @app.post("/api/model-dir")
 async def set_model_dir(body: dict[str, Any]) -> dict[str, Any]:
-    """Đổi thư mục model của LM Studio. restart=True: tắt hẳn LM Studio, ghi cài đặt rồi mở lại."""
+    """Đổi thư mục model của runtime.
+    LM Studio: ghi cài đặt; restart=True thì tắt hẳn LM Studio, ghi cài đặt rồi mở lại.
+    Ollama: ghi biến OLLAMA_MODELS cho tài khoản Windows rồi khởi động lại Ollama (nó chỉ đọc biến này lúc khởi động)."""
     if _running():
         raise HTTPException(409, "Đang có một bài test chạy, hãy đợi hoặc huỷ nó trước")
     path = Path(str(body.get("path", "")).strip().strip('"'))
     if not path.is_absolute():
         raise HTTPException(400, "Đường dẫn thư mục không hợp lệ")
+    if rt.is_ollama():
+        from .ollama import Ollama
+
+        if not await asyncio.to_thread(st.set_models_dir, path):
+            raise HTTPException(500, "Không ghi được biến môi trường OLLAMA_MODELS")
+        await asyncio.to_thread(st.stop_ollama)
+        try:
+            await Ollama.start_server()
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(500, f"Đã đổi thư mục nhưng chưa mở lại được Ollama: {e}") from e
+        return {"ok": True, "applied": True}
     before = await _lm_ids()
     if body.get("restart"):
         await asyncio.to_thread(subprocess.run, ["taskkill", "/F", "/T", "/IM", "LM Studio.exe"], capture_output=True)
@@ -146,7 +193,7 @@ async def set_model_dir(body: dict[str, Any]) -> dict[str, Any]:
     if not await asyncio.to_thread(st.set_models_dir, path):
         raise HTTPException(500, "Không ghi được cài đặt của LM Studio")
     if body.get("restart"):
-        exe = st.lmstudio_app()
+        exe = lmstudio_app()
         if exe:
             os.startfile(exe)  # noqa: S606
         for _ in range(30):  # chờ LM Studio mở xong rồi bật server

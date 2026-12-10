@@ -1,9 +1,10 @@
 """Trình cài đặt từng bước. Chạy: python -m aibench setup   (install.ps1 tự gọi sau khi tải mã nguồn)
 
+  [0]   Chọn runtime              LM Studio hoặc Ollama (lưu ở runtime.json, đổi lại được trong app)
   [1/5] Kiểm tra phần cứng      GPU, VRAM, RAM, ổ đĩa
-  [2/5] Kiểm tra phần mềm       driver NVIDIA, LM Studio, lệnh lms, server LM Studio; thiếu thì hỏi rồi cài
-  [3/5] Nơi lưu model           đổi thư mục model của LM Studio khi ổ đĩa sắp đầy
-  [4/5] Gợi ý và tải model      theo VRAM/RAM của máy (danh sách ở catalog.json)
+  [2/5] Kiểm tra phần mềm       driver NVIDIA, runtime đã chọn (LM Studio + lệnh lms, hoặc Ollama); thiếu thì hỏi rồi cài
+  [3/5] Nơi lưu model           đổi thư mục model của runtime khi ổ đĩa sắp đầy
+  [4/5] Gợi ý và tải model      theo VRAM/RAM của máy (catalog.json cho LM Studio, catalog_ollama.json cho Ollama)
   [5/5] Hoàn tất                lối tắt ngoài Desktop, mở ứng dụng
 
 Chỉ dùng thư viện chuẩn để chạy được ngay cả khi các gói khác chưa cài xong.
@@ -22,13 +23,18 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from . import runtime as rt
 from .engine import ram_total_mb
 from .gpu import gpu_info
+from .lmstudio import LMS_HOME, lmstudio_app
+from .lmstudio import lms_path as lms_exe
+from .ollama import OLLAMA_URL, ollama_exe
 
 ROOT = Path(__file__).resolve().parent.parent
-LMS_HOME = Path.home() / ".lmstudio"
 SETTINGS = LMS_HOME / "settings.json"
 WINGET_ID = "ElementLabs.LMStudio"
+OLLAMA_WINGET_ID = "Ollama.Ollama"
+OLLAMA_DEFAULT_MODELS = Path.home() / ".ollama" / "models"
 STEPS = 5
 EN = False
 YES = False
@@ -152,29 +158,6 @@ def check_hardware() -> dict[str, Any]:
 
 
 # ----- phần mềm --------------------------------------------------------------------------------
-def lms_exe() -> str | None:
-    exe = shutil.which("lms")
-    if exe:
-        return exe
-    p = LMS_HOME / "bin" / "lms.exe"
-    return str(p) if p.is_file() else None
-
-
-def lmstudio_app() -> Path | None:
-    try:
-        p = Path(json.loads((LMS_HOME / ".internal" / "app-install-location.json").read_text(encoding="utf-8"))["path"])
-        if p.is_file():
-            return p
-    except (OSError, ValueError, KeyError):
-        pass
-    for base in (os.environ.get("LOCALAPPDATA", ""), os.environ.get("ProgramFiles", "")):
-        for sub in ("Programs/LM Studio/LM Studio.exe", "LM Studio/LM Studio.exe"):
-            p = Path(base) / sub
-            if base and p.is_file():
-                return p
-    return None
-
-
 def app_running() -> bool:
     try:
         out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq LM Studio.exe", "/NH"], capture_output=True, text=True, timeout=15).stdout
@@ -204,14 +187,17 @@ def wait_for(cond, seconds: int, label: str) -> bool:
 
 
 def check_software() -> bool:
-    """Trả True nếu LM Studio dùng được (có lệnh lms và server chạy)."""
+    """Trả True nếu runtime đã chọn dùng được (đã cài và server chạy)."""
     step(2, L("Kiểm tra phần mềm cần thiết", "Checking required software"))
     build = sys.getwindowsversion().build
     ok(f"Windows {11 if build >= 22000 else sys.getwindowsversion().major} (build {build}) · Python {sys.version.split()[0]}")
     (ok if shutil.which("uv") else warn)("uv " + (L("đã có", "found") if shutil.which("uv") else L("chưa có trong PATH (chạy lại install.ps1 để cài)", "not on PATH (re-run install.ps1)")))
     (ok if shutil.which("nvidia-smi") else warn)(L("Driver NVIDIA (nvidia-smi) ", "NVIDIA driver (nvidia-smi) ") + (L("đã có", "found") if shutil.which("nvidia-smi")
         else L("chưa có – cần tự cài tại https://www.nvidia.com/drivers", "missing – install it yourself from https://www.nvidia.com/drivers")))
+    return check_ollama() if rt.is_ollama() else check_lmstudio()
 
+
+def check_lmstudio() -> bool:
     if not lmstudio_app() and not lms_exe():
         bad(L("LM Studio chưa được cài.", "LM Studio is not installed."))
         if not shutil.which("winget"):
@@ -250,15 +236,134 @@ def check_software() -> bool:
     return True
 
 
+def ollama_up() -> bool:
+    try:
+        with urllib.request.urlopen(f"{OLLAMA_URL}/api/version", timeout=3) as r:
+            return r.status == 200
+    except OSError:
+        return False
+
+
+def start_ollama() -> None:
+    exe = ollama_exe()
+    if not exe:
+        return
+    app = Path(exe).with_name("ollama app.exe")
+    env = dict(os.environ)
+    md = ollama_models_dir()
+    if md != OLLAMA_DEFAULT_MODELS:
+        env["OLLAMA_MODELS"] = str(md)  # tiến trình này có thể chưa thấy biến vừa ghi bằng setx
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+    cmd = [str(app)] if app.is_file() else [exe, "serve"]
+    subprocess.Popen(cmd, env=env, creationflags=flags, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def stop_ollama() -> None:
+    """Tắt hẳn Ollama (ứng dụng khay và server) để nó đọc lại cài đặt khi mở lại."""
+    for name in ("ollama app.exe", "ollama.exe"):
+        subprocess.run(["taskkill", "/F", "/T", "/IM", name], capture_output=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    time.sleep(2)
+
+
+def check_ollama() -> bool:
+    if not ollama_exe():
+        bad(L("Ollama chưa được cài.", "Ollama is not installed."))
+        if not shutil.which("winget"):
+            info(L("Máy không có winget nên không tự cài được. Tải Ollama tại https://ollama.com/download rồi chạy lại.",
+                   "winget is unavailable, so it cannot be installed automatically. Get Ollama from https://ollama.com/download and run setup again."))
+            return False
+        if not yes(L("Cài Ollama bằng winget ngay bây giờ (khoảng 1 GB)?", "Install Ollama with winget now (about 1 GB)?")):
+            return False
+        code = run_live(["winget", "install", "-e", "--id", OLLAMA_WINGET_ID, "--accept-package-agreements", "--accept-source-agreements"])
+        if code != 0 or not ollama_exe():
+            bad(L("Cài Ollama không thành công. Hãy cài tay tại https://ollama.com/download rồi chạy lại.",
+                  "Ollama installation failed. Install it manually from https://ollama.com/download and run setup again."))
+            return False
+    ok(L("Ollama đã cài", "Ollama is installed") + f": {ollama_exe()}")
+    if not ollama_up():
+        info(L("Đang mở Ollama...", "Starting Ollama..."))
+        start_ollama()
+        wait_for(ollama_up, 40, L("Đang chờ server Ollama", "Waiting for the Ollama server"))
+    if ollama_up():
+        try:
+            with urllib.request.urlopen(f"{OLLAMA_URL}/api/version", timeout=3) as r:
+                ver = json.loads(r.read()).get("version", "")
+        except (OSError, ValueError):
+            ver = ""
+        ok(L(f"Server Ollama {ver} đang chạy ({OLLAMA_URL})", f"Ollama server {ver} is running ({OLLAMA_URL})"))
+        return True
+    warn(L("Chưa bật được server Ollama. Có thể bật sau bằng nút \"Khởi động server\" trong AI Bench.",
+           "Could not start the Ollama server. You can start it later with the \"Start server\" button in AI Bench."))
+    return True
+
+
 # ----- nơi lưu model ---------------------------------------------------------------------------
+def ollama_models_dir() -> Path:
+    """Thư mục model của Ollama: biến OLLAMA_MODELS (tiến trình này hoặc đã lưu cho tài khoản Windows), mặc định ~/.ollama/models."""
+    v = os.environ.get("OLLAMA_MODELS")
+    if not v and sys.platform == "win32":
+        try:
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+                v = winreg.QueryValueEx(k, "OLLAMA_MODELS")[0]
+        except OSError:
+            v = None
+    return Path(v) if v else OLLAMA_DEFAULT_MODELS
+
+
+def ollama_set_models_dir(path: Path) -> bool:
+    """Ghi biến OLLAMA_MODELS cho tài khoản Windows (setx). Ollama đọc biến này khi khởi động."""
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        r = subprocess.run(["setx", "OLLAMA_MODELS", str(path)], capture_output=True, text=True,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if r.returncode != 0:
+            raise OSError(r.stderr or r.stdout)
+        os.environ["OLLAMA_MODELS"] = str(path)
+        return True
+    except OSError as e:
+        bad(str(e))
+        return False
+
+
+def default_models_dir() -> Path:
+    return OLLAMA_DEFAULT_MODELS if rt.is_ollama() else LMS_HOME / "models"
+
+
+def models_folder_name() -> str:
+    """Tên thư mục gợi ý khi chuyển model sang ổ khác."""
+    return "Ollama Models" if rt.is_ollama() else "LM Studio Models"
+
+
+def count_models(folder: Path) -> int:
+    """Số model trong thư mục. Ollama: mỗi model là 1 file trong manifests/<registry>/<namespace>/<tên>/<tag>;
+    LM Studio: <nhà phát hành>/<model>/*.gguf (không tính file mmproj)."""
+    try:
+        if rt.is_ollama():
+            return sum(1 for f in (folder / "manifests").glob("*/*/*/*") if f.is_file())
+        return sum(1 for f in folder.glob("*/*/*.gguf") if not f.name.lower().startswith("mmproj"))
+    except OSError:
+        return 0
+
+
 def models_dir() -> Path:
+    return ollama_models_dir() if rt.is_ollama() else lms_models_dir()
+
+
+def set_models_dir(path: Path) -> bool:
+    return ollama_set_models_dir(path) if rt.is_ollama() else lms_set_models_dir(path)
+
+
+def lms_models_dir() -> Path:
     try:
         return Path(json.loads(SETTINGS.read_text(encoding="utf-8"))["downloadsFolder"])
     except (OSError, ValueError, KeyError):
         return LMS_HOME / "models"
 
 
-def set_models_dir(path: Path) -> bool:
+def lms_set_models_dir(path: Path) -> bool:
     """Ghi thư mục model mới vào cài đặt của LM Studio (giữ nguyên các cài đặt khác, có lưu bản sao)."""
     try:
         path.mkdir(parents=True, exist_ok=True)
@@ -287,18 +392,23 @@ def choose_models_dir() -> Path:
               "Enter = keep · type a drive number or a folder path to change:"))
     if not a:
         return cur
-    new = Path(ds[int(a) - 1][0]) / "LM Studio Models" if a.isdigit() and 1 <= int(a) <= len(ds) else Path(a.strip('"'))
+    new = Path(ds[int(a) - 1][0]) / models_folder_name() if a.isdigit() and 1 <= int(a) <= len(ds) else Path(a.strip('"'))
     if not new.is_absolute():
         bad(L("Đường dẫn không hợp lệ, giữ nguyên thư mục cũ.", "Invalid path; keeping the current folder."))
         return cur
     if new.resolve() == cur.resolve():
         return cur
-    if app_running():
+    if not rt.is_ollama() and app_running():
         warn(L("LM Studio đang mở. Hãy thoát hẳn LM Studio (kể cả biểu tượng ở khay hệ thống) để cài đặt mới không bị ghi đè.",
                "LM Studio is running. Quit it completely (including the tray icon) so the new setting is not overwritten."))
         ask(L("Thoát LM Studio xong thì nhấn Enter...", "Press Enter once LM Studio is closed..."))
     if set_models_dir(new):
         ok(L(f"Model mới sẽ lưu tại: {new}", f"New models will be stored in: {new}"))
+        if rt.is_ollama():
+            info(L("Đang khởi động lại Ollama để nhận thư mục mới...", "Restarting Ollama so it uses the new folder..."))
+            stop_ollama()
+            start_ollama()
+            wait_for(ollama_up, 40, L("Đang chờ server Ollama", "Waiting for the Ollama server"))
         info(L("Các model đã tải trước đó vẫn nằm ở thư mục cũ; muốn dùng tiếp thì chép sang thư mục mới.",
                "Models downloaded earlier stay in the old folder; copy them over if you still want them."))
         return new
@@ -320,6 +430,13 @@ def fit(size_gb: float, vram_mb: float, ram_mb: float) -> str:
 
 
 def installed_models() -> set[str]:
+    if rt.is_ollama():
+        try:
+            with urllib.request.urlopen(f"{OLLAMA_URL}/api/tags", timeout=10) as r:
+                names = {m.get("name", "") for m in json.loads(r.read()).get("models", [])}
+            return names | {n.removesuffix(":latest") for n in names}
+        except (OSError, ValueError):
+            return set()
     exe = lms_exe()
     if not exe:
         return set()
@@ -331,6 +448,9 @@ def installed_models() -> set[str]:
 
 
 def suggest_models(hw: dict[str, Any], lm_ready: bool, mdir: Path) -> None:
+    if rt.is_ollama():
+        suggest_ollama_models(hw, lm_ready, mdir)
+        return
     step(4, L("Gợi ý model AI theo cấu hình máy", "Suggested AI models for this PC"))
     vram, ram = hw["gpu"].get("vram_total_mb") or 0, hw["ram_mb"]
     catalog = json.loads((Path(__file__).parent / "catalog.json").read_text(encoding="utf-8"))["models"]
@@ -381,6 +501,85 @@ def suggest_models(hw: dict[str, Any], lm_ready: bool, mdir: Path) -> None:
         (ok if code == 0 else bad)(m["name"] + (L(" đã tải xong", " downloaded") if code == 0 else L(" tải lỗi (thử lại: lms get ", " failed (retry: lms get ") + m["key"] + ")"))
 
 
+def suggest_ollama_models(hw: dict[str, Any], ready: bool, mdir: Path) -> None:
+    step(4, L("Gợi ý model AI theo cấu hình máy", "Suggested AI models for this PC"))
+    mem, ram = hw["gpu"].get("vram_total_mb") or 0, hw["ram_mb"]
+    catalog = json.loads((Path(__file__).parent / "catalog_ollama.json").read_text(encoding="utf-8"))["models"]
+    have = installed_models()
+    for m in catalog:
+        m["fit"], m["have"] = fit(m["size_gb"], mem, ram), m["key"] in have
+    # Đề xuất 1 bộ: model trả lời (có đọc ảnh) lớn nhất còn vừa khi chạy cùng model lập chỉ mục, + model lập chỉ mục
+    # + model OCR. Model trả lời và lập chỉ mục chạy cùng lúc nên tính chung VRAM.
+    embeds = sorted((m for m in catalog if m["kind"] == "embed" and m["fit"] == "ok"), key=lambda m: -m["size_gb"])
+    emb = next((e for e in embeds if e.get("multilingual")), embeds[0] if embeds else None)
+    left = mem - (emb["size_gb"] * 1024 * 1.1 if emb else 0)
+    chats = [m for m in catalog if m["kind"] == "chat" and fit(m["size_gb"], left, 0) == "ok"]
+    chat = max((m for m in chats if m["vision"]), key=lambda m: m["size_gb"], default=None) or max(chats, key=lambda m: m["size_gb"], default=None)
+    ocr = next((m for m in catalog if m["kind"] == "ocr" and m["fit"] == "ok"), None)
+    picks = [m for m in (chat, emb, ocr) if m]
+    info(L(f"Cấu hình: VRAM {gb(mem)} GB · RAM {gb(ram)} GB", f"Hardware: {gb(mem)} GB VRAM · {gb(ram)} GB RAM"))
+    label = {"ok": color("92", L("✓ phù hợp", "✓ fits")), "tight": color("93", L("△ vừa sát VRAM", "△ barely fits")),
+             "slow": color("93", L("⚠ chạy được nhưng chậm", "⚠ runs but slowly")), "no": color("91", L("✗ quá lớn", "✗ too large"))}
+    kinds = {"chat": L("trả lời   ", "answering "), "embed": L("lập chỉ mục", "indexing  "), "ocr": L("OCR       ", "OCR       ")}
+    print()
+    for i, m in enumerate(catalog, 1):
+        star = color("96;1", "★") if m in picks else " "
+        extra = L(" + ảnh", " + vision") if m["vision"] and m["kind"] == "chat" else "       "
+        print(f"   {star} {i:2}. {m['key']:24} {m['size_gb']:5.1f} GB  {kinds[m['kind']]}{extra}  {label[m['fit']]}"
+              + (L("  (đã có)", "  (installed)") if m["have"] else ""))
+    print()
+    info(L("★ = bộ đề xuất cho máy này. Model trả lời \"+ ảnh\" chạy được cả 3 bài test; model khác chỉ chạy Benchmark GPU.",
+           "★ = suggested set for this PC. \"+ vision\" answering models run all 3 tests; others run the GPU benchmark only."))
+    info(L("Dung lượng là của bản mặc định trên thư viện Ollama (ollama.com/library), có thể lệch đôi chút.",
+           "Sizes are for the default tag on the Ollama library (ollama.com/library) and may differ slightly."))
+    if not ready:
+        warn(L("Ollama chưa sẵn sàng nên bỏ qua bước tải model. Chạy lại: uv run python -m aibench setup",
+               "Ollama is not ready, so model download is skipped. Re-run: uv run python -m aibench setup"))
+        return
+    default = ",".join(str(catalog.index(m) + 1) for m in picks if not m["have"])
+    a = ask(L(f"Nhập số các model muốn tải, cách nhau dấu phẩy (Enter = {default or 'không tải'}, 0 = bỏ qua):",
+              f"Type the numbers of the models to download, comma-separated (Enter = {default or 'none'}, 0 = skip):"), default)
+    chosen = [catalog[int(x) - 1] for x in a.replace(" ", "").split(",") if x.isdigit() and 1 <= int(x) <= len(catalog)]
+    chosen = list({m["key"]: m for m in chosen if not m["have"]}.values())
+    if not chosen:
+        info(L("Không tải model nào.", "No models to download."))
+        return
+    total, free = sum(m["size_gb"] for m in chosen), free_gb(mdir)
+    risky = [m["key"] for m in chosen if m["fit"] in ("slow", "no")]
+    if risky and not yes(L(f"{', '.join(risky)} không hợp cấu hình máy này (sẽ rất chậm hoặc không chạy được). Vẫn tải?",
+                           f"{', '.join(risky)} does not suit this PC (very slow or will not run). Download anyway?"), False):
+        chosen = [m for m in chosen if m["fit"] not in ("slow", "no")]
+        total = sum(m["size_gb"] for m in chosen)
+    if chosen and total + 2 > free:
+        bad(L(f"Cần {total:.0f} GB nhưng {mdir} chỉ còn {free:.0f} GB. Chạy lại setup và chọn ổ khác ở bước 3.",
+              f"{total:.0f} GB needed but {mdir} only has {free:.0f} GB free. Re-run setup and pick another drive in step 3."))
+        return
+    for i, m in enumerate(chosen, 1):
+        print(color("96", f"\n  ↓ [{i}/{len(chosen)}] {m['key']} ({m['size_gb']:.1f} GB)  →  {mdir}"))
+        code = run_live([ollama_exe() or "ollama", "pull", m["key"]])
+        (ok if code == 0 else bad)(m["key"] + (L(" đã tải xong", " downloaded") if code == 0 else L(" tải lỗi (thử lại: ollama pull ", " failed (retry: ollama pull ") + m["key"] + ")"))
+
+
+def choose_runtime(arg: str | None) -> None:
+    """Chọn runtime chạy model và lưu vào runtime.json."""
+    cur = rt.current()
+    if arg in rt.NAMES:
+        pick = arg
+    else:
+        print()
+        info(L("AI Bench chạy model AI qua một trong hai runtime:", "AI Bench runs AI models through one of two runtimes:"))
+        info(L("[1] LM Studio – có giao diện quản lý model, tải model GGUF từ Hugging Face",
+               "[1] LM Studio – app with a model manager, downloads GGUF models from Hugging Face"))
+        info(L("[2] Ollama    – nhẹ, chạy nền, tải model bằng lệnh ollama pull (thư viện ollama.com)",
+               "[2] Ollama    – lightweight background service, models via ollama pull (ollama.com library)"))
+        info(L("Đổi lại được bất cứ lúc nào trong app (ô chọn runtime trên thanh trạng thái).",
+               "You can switch later in the app (runtime picker on the status bar)."))
+        a = ask(L(f"Chọn runtime (Enter = {rt.name(cur)}):", f"Pick a runtime (Enter = {rt.name(cur)}):"), "2" if cur == "ollama" else "1")
+        pick = "ollama" if a.strip().lower() in ("2", "ollama", "o") else "lmstudio"
+    rt.set_current(pick)
+    ok(L(f"Runtime: {rt.name(pick)} (lưu ở {rt.CONFIG.name})", f"Runtime: {rt.name(pick)} (saved in {rt.CONFIG.name})"))
+
+
 # ----- hoàn tất --------------------------------------------------------------------------------
 def make_shortcut() -> bool:
     ps = ("$d=[Environment]::GetFolderPath('Desktop');$s=(New-Object -ComObject WScript.Shell).CreateShortcut(\"$d\\AI Bench.lnk\");"
@@ -403,7 +602,7 @@ def finish() -> None:
         os.startfile(ROOT / "run.bat")  # noqa: S606
 
 
-def main(assume_yes: bool = False, lang: str | None = None) -> None:
+def main(assume_yes: bool = False, lang: str | None = None, runtime: str | None = None) -> None:
     global EN, YES
     YES = assume_yes
     if sys.platform != "win32":
@@ -411,10 +610,11 @@ def main(assume_yes: bool = False, lang: str | None = None) -> None:
     os.system("")  # bật màu ANSI trên console Windows cũ
     print(color("96;1", "\n  AI BENCH · Tech by Lân") + "  –  setup")
     EN = (lang or ask("Ngôn ngữ / Language: [1] Tiếng Việt  [2] English", "1")).lower() in ("2", "en", "english")
+    choose_runtime(runtime)
     hw = check_hardware()
     lm_ready = check_software()
     mdir = choose_models_dir() if lm_ready else models_dir()
     if not lm_ready:
-        step(3, L("Nơi lưu model AI (bỏ qua vì LM Studio chưa sẵn sàng)", "Model folder (skipped: LM Studio is not ready)"))
+        step(3, L(f"Nơi lưu model AI (bỏ qua vì {rt.name()} chưa sẵn sàng)", f"Model folder (skipped: {rt.name()} is not ready)"))
     suggest_models(hw, lm_ready, mdir)
     finish()

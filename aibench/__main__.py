@@ -1,7 +1,7 @@
 """Dòng lệnh.
 
   python -m aibench serve                       # mở giao diện web
-  python -m aibench models                      # liệt kê model LM Studio
+  python -m aibench models                      # liệt kê model của runtime (LM Studio / Ollama)
   python -m aibench modules                     # liệt kê module và tham số
   python -m aibench run gpu_benchmark -p model=openai/gpt-oss-20b -p runs=3
 """
@@ -11,15 +11,16 @@ import argparse
 import asyncio
 import sys
 
-from .core import LM_URL, modules, run_module
-from .lmstudio import LMStudio
+from . import runtime as rt
+from .core import modules, run_module
 
 
 async def _models() -> None:
-    lm = LMStudio(LM_URL)
+    lm = rt.client()
     try:
         if not await lm.is_up():
-            sys.exit(f"Không kết nối được LM Studio tại {LM_URL}. Chạy: lms server start")
+            sys.exit(f"Không kết nối được {rt.name()} tại {rt.url()}. "
+                     + ("Mở ứng dụng Ollama hoặc chạy: ollama serve" if rt.is_ollama() else "Chạy: lms server start"))
         for m in await lm.list_models():
             print(f"{m.get('type', '?'):11} {m.get('state', ''):11} {m['id']}")
     finally:
@@ -46,16 +47,17 @@ def main() -> None:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
 
-    ap = argparse.ArgumentParser(prog="aibench", description="Benchmark GPU chạy AI qua LM Studio")
+    ap = argparse.ArgumentParser(prog="aibench", description="Benchmark GPU chạy AI qua LM Studio hoặc Ollama")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("serve", help="Mở giao diện web")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8765)
-    sub.add_parser("models", help="Liệt kê model LM Studio")
+    sub.add_parser("models", help="Liệt kê model của runtime đang dùng")
     sub.add_parser("modules", help="Liệt kê module")
     st = sub.add_parser("setup", help="Kiểm tra máy, cài phần mềm còn thiếu, gợi ý và tải model")
     st.add_argument("-y", "--yes", action="store_true", help="Không hỏi, lấy lựa chọn mặc định")
     st.add_argument("--lang", choices=["vi", "en"])
+    st.add_argument("--runtime", choices=["lmstudio", "ollama"], help="Runtime chạy model (không có thì hỏi)")
     r = sub.add_parser("run", help="Chạy 1 module từ dòng lệnh")
     r.add_argument("module")
     r.add_argument("-p", "--param", action="append", default=[], metavar="KEY=VALUE")
@@ -69,7 +71,7 @@ def main() -> None:
     elif a.cmd == "setup":
         from .setup import main as setup_main
 
-        setup_main(a.yes, a.lang)
+        setup_main(a.yes, a.lang, a.runtime)
     elif a.cmd == "models":
         asyncio.run(_models())
     elif a.cmd == "modules":
