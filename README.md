@@ -33,7 +33,10 @@ Danh sách model gợi ý nằm ở `aibench/catalog.json` (LM Studio) và `aibe
 
 Cần có: LM Studio (kèm lệnh `lms`) hoặc Ollama, [uv](https://docs.astral.sh/uv/), driver NVIDIA (`nvidia-smi`) — trình cài đặt ở trên lo các thứ này.
 
-- **Giao diện web:** bấm đúp `run.bat`, hoặc `uv run python -m aibench serve` rồi mở http://127.0.0.1:8765
+- **Giao diện web:** bấm đúp `run.bat` (hoặc lối tắt ngoài Desktop). Cửa sổ dòng lệnh hiện tiến trình 3 bước: kiểm tra môi trường
+  Python (lần đầu phải tải thư viện, có thể mất vài phút), nạp ứng dụng, khởi động máy chủ web; xong hết mới tự mở trình duyệt tại
+  http://127.0.0.1:8765. Giữ cửa sổ đó mở trong khi dùng; bấm `run.bat` lần nữa khi app đang chạy thì chỉ mở lại trình duyệt.
+  Chạy tay: `uv run python -m aibench serve --open`.
 - **Dòng lệnh:**
 
 ```
@@ -291,8 +294,39 @@ Lưu ý:
 - AI vẫn có thể trả lời sai; tên tài liệu nguồn là để người dùng kiểm tra lại.
 - Bỏ tick "Tra cứu tài liệu" để chat tự do với model. Hội thoại không được lưu lại.
 
+### Dùng model trên cloud
+
+Chatbot có nút chuyển **💻 Trên máy / ☁ Cloud** ở trên ô chọn model. Bấm **⚙ Model cloud**, chọn dịch vụ, dán khóa API rồi bấm
+**Lưu và kiểm tra**: app gọi thử dịch vụ và lấy danh sách model, sau đó các model này hiện trong ô chọn (nhóm theo dịch vụ).
+
+- Dịch vụ có sẵn: OpenAI, Claude (Anthropic), Google Gemini, OpenRouter, DeepSeek, Groq, và "Dịch vụ khác" cho máy chủ bất kỳ theo
+  chuẩn API của OpenAI (nhập địa chỉ, thường kết thúc bằng `/v1`).
+- Khóa API chỉ lưu trên máy (`llm_cloud.json`, đã loại khỏi git); giao diện chỉ hiện khóa đã che. Gọi model cloud tính phí theo
+  bảng giá của từng dịch vụ.
+- Chỉ phần trả lời chạy trên cloud: OCR, lập chỉ mục và tìm tài liệu vẫn chạy trên máy. Câu hỏi và các đoạn tài liệu liên quan
+  (không phải cả kho tài liệu) được gửi tới dịch vụ cloud.
+- Model Claude đời mới bị bộ lọc an toàn từ chối thì máy chủ Anthropic tự chuyển sang model dự phòng (`fallbacks: "default"`).
+
 Mã nguồn: `aibench/rag.py` (đọc file, OCR, chỉ mục, tìm kiếm), `aibench/chat.py` (API), `aibench/websearch.py` (tìm kiếm internet).
 Chỉ mục và kết quả OCR lưu ở `rag_index/index.db`.
+
+## Dịch tin
+
+Tab **Dịch tin**: dán link một bài báo (vd. TechPowerUp, Notebookcheck…) rồi bấm **Lấy bài**. App tải trang, tách phần thân bài
+(bỏ menu, quảng cáo, bình luận), tải ảnh về máy (ảnh thu nhỏ thì lấy bản lớn), rồi dịch sang tiếng Việt bằng model đang chọn.
+Bản dịch hiện dần từng đoạn.
+
+- Model dịch có nút **Trên máy / Cloud** như Chatbot. Model trên máy nên từ 12B trở lên để văn mượt; model 4B dịch đúng ý nhưng
+  câu chữ còn cứng.
+- **Song ngữ** hiện bản gốc dưới mỗi đoạn dịch. **Lưu HTML** xuất một file có sẵn ảnh bên trong, mở bằng trình duyệt hoặc Word.
+  **Dừng** giữa chừng thì phần đã dịch vẫn được lưu; bấm **Dịch tiếp** để dịch nốt.
+- Một số trang (vd. videocardz.com) chặn tải tự động bằng Cloudflare; app báo rõ và không tìm cách vượt lớp chặn. Khi đó mở bài trên
+  trình duyệt, bấm Ctrl+A, Ctrl+C rồi dán vào ô **Dán nội dung bài**, hoặc lưu trang bằng Ctrl+S (kiểu "Trang web, chỉ HTML") rồi
+  chọn file. Nên giữ link ở ô trên để ảnh tải đúng.
+- Bài đã dịch lưu ở `translations/` (không đưa lên GitHub). Bản dịch dùng để đọc nội bộ; đăng lại công khai thì cần lưu ý bản quyền
+  của trang gốc.
+
+Mã nguồn: `aibench/translate.py` (tải trang, tách bài, dịch), `aibench/llmcloud.py` (model cloud).
 
 ## Cấu trúc
 
@@ -302,6 +336,8 @@ aibench/
   runtime.py           Chọn runtime (LM Studio / Ollama), lưu ở runtime.json
   lmstudio.py          Gọi LM Studio (stream, đo TTFT/tok/s), nạp/gỡ model qua lệnh lms
   ollama.py            Gọi Ollama (API gốc), cùng các hàm với lmstudio.py
+  llmcloud.py          Model cloud (chuẩn OpenAI + Claude), khóa API lưu ở llm_cloud.json
+  translate.py         Dịch tin: tải bài báo, tách thân bài + ảnh, dịch sang tiếng Việt
   gpu.py               Lấy mẫu GPU bằng nvidia-smi (%, VRAM, nhiệt độ, công suất)
   server.py            API + chạy job nền (FastAPI)
   __main__.py          Dòng lệnh

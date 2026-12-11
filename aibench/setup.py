@@ -595,8 +595,8 @@ def finish() -> None:
     if yes(L("Tạo lối tắt \"AI Bench\" ngoài Desktop?", "Create an \"AI Bench\" shortcut on the Desktop?")):
         (ok if make_shortcut() else warn)(L("Lối tắt ngoài Desktop", "Desktop shortcut"))
     ok(L(f"AI Bench đã cài tại: {ROOT}", f"AI Bench is installed in: {ROOT}"))
-    info(L("Mở ứng dụng: bấm đúp run.bat (hoặc lối tắt AI Bench), rồi vào http://127.0.0.1:8765",
-           "To start: double-click run.bat (or the AI Bench shortcut), then open http://127.0.0.1:8765"))
+    info(L("Mở ứng dụng: bấm đúp run.bat (hoặc lối tắt AI Bench); trình duyệt tự mở http://127.0.0.1:8765 khi app đã sẵn sàng",
+           "To start: double-click run.bat (or the AI Bench shortcut); the browser opens http://127.0.0.1:8765 once the app is ready"))
     info(L("Chạy lại trình cài đặt bất cứ lúc nào: uv run python -m aibench setup", "Re-run this setup any time: uv run python -m aibench setup"))
     if not YES and yes(L("Mở AI Bench ngay bây giờ?", "Start AI Bench now?")):
         os.startfile(ROOT / "run.bat")  # noqa: S606
