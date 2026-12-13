@@ -92,9 +92,28 @@
         if (-not (Get-Command uv -ErrorAction SilentlyContinue)) { Fail 'uv could not be installed. See https://docs.astral.sh/uv/ / Khong cai duoc uv.' }
     }
     Ok ("uv: " + (uv --version))
+    # An old uv cannot read the lock file (uv.lock revision 3), so update it. / uv cu khong doc duoc uv.lock -> cap nhat.
+    $uvVer = [version]'0.0'
+    try { $uvVer = [version](((uv --version) -split ' ')[1] -replace '[^0-9.].*$', '') } catch {}
+    if ($uvVer -lt [version]'0.9.0') {
+        Note "uv $uvVer is too old, updating / uv qua cu, dang cap nhat..."
+        cmd /c "uv self update 2>&1"
+        if ($LASTEXITCODE -ne 0) {
+            Invoke-RestMethod https://astral.sh/uv/install.ps1 | Invoke-Expression
+            $env:Path = "$uvBin;$env:Path"
+        }
+        Ok ("uv: " + (uv --version))
+    }
     Note 'Downloading Python and libraries (1-3 minutes) / Dang tai Python va thu vien (1-3 phut)...'
-    uv sync --directory $dir
-    if ($LASTEXITCODE -ne 0) { Fail 'uv sync failed. / Cai thu vien loi.' }
+    # Slow or unstable network: longer timeout and up to 3 tries. / Mang cham: cho lau hon, thu toi da 3 lan.
+    $env:UV_HTTP_TIMEOUT = '300'
+    $synced = $false
+    foreach ($try in 1..3) {
+        uv sync --directory $dir
+        if ($LASTEXITCODE -eq 0) { $synced = $true; break }
+        if ($try -lt 3) { Note "uv sync failed, retrying ($try/3) / Cai thu vien loi, dang thu lai..."; Start-Sleep -Seconds 5 }
+    }
+    if (-not $synced) { Fail 'uv sync failed - the real reason is in the uv lines above. / Cai thu vien loi - nguyen nhan nam o cac dong bao loi cua uv phia tren.' }
     Ok 'Python and libraries installed / Da cai Python va thu vien'
     if ($env:AIBENCH_NO_SETUP -ne '1') {
         $setupArgs = @('run', '--directory', $dir, 'python', '-m', 'aibench', 'setup')
