@@ -41,3 +41,5 @@ gateway_log.jsonl
 client/.venv/
 client/build/
 client/dist/
+# Model embedding / OCR cua lan lap chi muc gan nhat (may chu dung khi may con tai tai lieu len)
+chat_index.json
