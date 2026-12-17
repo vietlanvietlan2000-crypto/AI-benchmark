@@ -16,7 +16,7 @@ Trình cài đặt hiện tiến độ từng bước và hỏi bạn ở nhữn
 | Bước | Việc làm |
 |---|---|
 | Tải về | Chọn thư mục cài, tải mã nguồn, cài `uv`, Python và thư viện |
-| Chọn runtime | LM Studio hoặc Ollama (lưu ở `runtime.json`) |
+| Chọn runtime | Quét máy tìm LM Studio / Ollama đã cài sẵn rồi gợi ý dùng luôn bên đã có; chọn LM Studio hoặc Ollama (lưu ở `runtime.json`) |
 | 1. Phần cứng | Đọc GPU, VRAM, RAM, dung lượng trống từng ổ đĩa |
 | 2. Phần mềm | Kiểm tra driver NVIDIA và runtime đã chọn (LM Studio + lệnh `lms`, hoặc Ollama), bật server; thiếu runtime thì hỏi rồi cài bằng `winget` |
 | 3. Nơi lưu model | Cho đổi thư mục model của runtime sang ổ khác khi ổ hiện tại sắp đầy (Ollama: biến `OLLAMA_MODELS`) |
@@ -28,6 +28,13 @@ Chạy lại riêng phần kiểm tra máy và tải model: `uv run python -m ai
 `--runtime ollama` hoặc `--runtime lmstudio` để khỏi hỏi runtime). Cài bằng lệnh `irm … | iex` mà muốn chọn sẵn runtime:
 đặt `$env:AIBENCH_RUNTIME = "ollama"` trước khi chạy.
 Danh sách model gợi ý nằm ở `aibench/catalog.json` (LM Studio) và `aibench/catalog_ollama.json` (Ollama). Driver NVIDIA không tự cài được, cần tải tại https://www.nvidia.com/drivers.
+
+**Nhận ra LM Studio / Ollama đã cài sẵn** (`aibench/detect.py`): để không cài runtime lần thứ hai, trình cài đặt và app
+tìm theo nhiều nguồn: PATH (cả PATH mới lưu trong registry, khi vừa cài mà cửa sổ chưa mở lại), thư mục cài mặc định và
+thư mục cùng tên ở gốc mọi ổ đĩa, danh sách *Apps & features* của Windows, file LM Studio tự ghi nơi cài, tiến trình đang
+chạy và server đang mở cổng (Ollama 11434, LM Studio 1234; có server là dùng được, kể cả chạy trong Docker / WSL / bản
+portable). Lần cài đầu, runtime mặc định là bên đã có trên máy; nếu chọn bên chưa có, trình cài đặt hỏi lại trước khi cài.
+Xem nhanh kết quả quét: `uv run python -m aibench detect` (thêm `--json` để xem chi tiết).
 
 ## Chạy
 
