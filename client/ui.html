@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>AI Bench Client</title>
+<style>
+:root{--bg:#0f1115;--panel:#171a21;--panel2:#1e222b;--line:#2a2f3a;--txt:#e6e8ee;--mut:#8b93a5;--acc:#4f8cff;--acc2:#3b6fd6;--ok:#3ecf8e;--bad:#ff6b6b;--warn:#f0b44c;--user:#24324d}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:14px/1.55 "Segoe UI",system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px 14px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--acc)}
+button:disabled{opacity:.45;cursor:default}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button.pri:hover:not(:disabled){background:var(--acc2)}
+button.danger{color:var(--bad)}
+button.sm{padding:3px 10px;font-size:12.5px}
+input,select,textarea{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--acc)}
+textarea{resize:vertical}
+.app{display:grid;grid-template-columns:64px 1fr;height:100vh}
+.rail{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:10px 0;gap:6px}
+.rail .logo{width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#4f8cff,#9b5cff);display:grid;place-items:center;font-weight:700;margin-bottom:10px}
+.rail button{width:52px;height:52px;padding:0;border:0;background:none;border-radius:10px;color:var(--mut);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11px;gap:2px}
+.rail button .i{font-size:19px;line-height:1}
+.rail button.on{background:var(--panel2);color:var(--txt)}
+.rail .sp{flex:1}
+.main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.top{height:52px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;padding:0 16px;background:var(--panel)}
+.top h1{font-size:15px;margin:0;font-weight:600}
+.top .sp{flex:1}
+.conn{display:flex;align-items:center;gap:7px;color:var(--mut);font-size:13px;cursor:pointer}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--mut)}
+.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}.dot.wait{background:var(--warn)}
+#modelSel{max-width:320px}
+.view{display:none;flex:1;min-height:0}
+.view.on{display:flex}
+/* chat */
+.convs{width:240px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel)}
+.convs .hd{padding:10px}
+.convs .hd button{width:100%}
+.clist{overflow:auto;flex:1;padding:0 6px 10px}
+.citem{padding:8px 10px;border-radius:8px;cursor:pointer;display:flex;align-items:center;gap:6px;color:var(--mut)}
+.citem:hover{background:var(--panel2)}
+.citem.on{background:var(--panel2);color:var(--txt)}
+.citem .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.citem .x{opacity:0;border:0;background:none;padding:0 4px;color:var(--mut)}
+.citem:hover .x{opacity:1}
+.chat{flex:1;display:flex;flex-direction:column;min-width:0}
+.log{flex:1;overflow:auto;padding:22px 0}
+.wrap{max-width:860px;margin:0 auto;padding:0 22px}
+.msg{margin:0 0 18px;display:flex}
+.msg.user{justify-content:flex-end}
+.bub{max-width:100%;padding:10px 14px;border-radius:12px;overflow-wrap:anywhere}
+.msg.user .bub{background:var(--user);max-width:80%;white-space:pre-wrap}
+.msg.bot .bub{background:transparent;padding:4px 2px;width:100%}
+.files{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.chip{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:2px 8px;font-size:12.5px;display:inline-flex;gap:6px;align-items:center}
+.chip .x{cursor:pointer;color:var(--mut)}
+.chip.err{border-color:var(--bad);color:var(--bad)}
+.meta{color:var(--mut);font-size:12px;margin-top:6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.meta button{padding:1px 8px;font-size:12px}
+.think{color:var(--mut);font-size:13px;margin-bottom:6px}
+details.rs{border-left:2px solid var(--line);padding-left:10px;margin-bottom:8px;color:var(--mut);font-size:13px}
+details.rs pre{white-space:pre-wrap;margin:6px 0;font:inherit}
+.err{color:var(--bad);white-space:pre-wrap}
+.empty{color:var(--mut);text-align:center;margin-top:12vh}
+.empty .big{font-size:22px;color:var(--txt);margin-bottom:8px}
+.composer{border-top:1px solid var(--line);padding:12px 0 14px;background:var(--bg)}
+.cbox{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:8px}
+.cbox:focus-within{border-color:var(--acc)}
+.cbox textarea{width:100%;border:0;background:none;resize:none;max-height:240px;min-height:44px;padding:4px 6px}
+.crow{display:flex;gap:8px;align-items:center}
+.crow .sp{flex:1}
+.hint{color:var(--mut);font-size:12px}
+/* markdown */
+.md p{margin:0 0 10px}.md>:last-child{margin-bottom:0}
+.md h1,.md h2,.md h3,.md h4{margin:14px 0 8px;line-height:1.3}
+.md h1{font-size:20px}.md h2{font-size:18px}.md h3{font-size:16px}.md h4{font-size:15px}
+.md ul,.md ol{margin:0 0 10px;padding-left:24px}
+.md li{margin:2px 0}
+.md code{background:var(--panel2);padding:1px 5px;border-radius:5px;font:13px Consolas,monospace}
+.md blockquote{margin:0 0 10px;border-left:3px solid var(--line);padding-left:12px;color:var(--mut)}
+.md table{border-collapse:collapse;margin:0 0 10px;display:block;overflow:auto}
+.md th,.md td{border:1px solid var(--line);padding:5px 9px;text-align:left;min-width:90px;vertical-align:top}
+.md td:first-child,.md th:first-child{white-space:nowrap;min-width:0}
+.md th{background:var(--panel2)}
+.md hr{border:0;border-top:1px solid var(--line);margin:12px 0}
+.md a{color:var(--acc)}
+.code{border:1px solid var(--line);border-radius:9px;margin:0 0 10px;overflow:hidden}
+.codebar{display:flex;justify-content:space-between;align-items:center;background:var(--panel2);padding:3px 10px;color:var(--mut);font-size:12px}
+.codebar button{padding:1px 8px;font-size:12px}
+.code pre{margin:0;padding:10px 12px;overflow:auto;background:#0b0d11}
+.code code{background:none;padding:0}
+/* tools pages */
+.page{flex:1;overflow:auto;padding:20px 24px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;height:100%;min-height:420px}
+.col{display:flex;flex-direction:column;gap:8px;min-height:0}
+.col textarea{flex:1;min-height:200px}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.bar .sp{flex:1}
+.out{flex:1;min-height:200px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.out.plain{white-space:pre-wrap}
+.lbl{color:var(--mut);font-size:12.5px}
+.presets{display:flex;flex-wrap:wrap;gap:6px}
+.presets button.on{border-color:var(--acc);background:#1d2a44}
+/* settings */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px;max-width:720px;margin:0 auto 16px}
+.card h2{font-size:16px;margin:0 0 12px}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:12px}
+.field input{width:100%}
+.note{color:var(--mut);font-size:13px}
+.res{margin-top:10px;white-space:pre-wrap}
+.res.ok{color:var(--ok)}.res.bad{color:var(--bad)}
+.mlist{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+ol.steps{padding-left:20px;margin:0;color:var(--mut)}
+ol.steps li{margin:4px 0}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#2b3240;border:1px solid var(--line);padding:8px 16px;border-radius:9px;opacity:0;transition:.2s;pointer-events:none;z-index:9}
+.toast.on{opacity:1}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#2a2f3a;border-radius:6px}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="rail">
+    <div class="logo">AI</div>
+    <button data-v="chat" class="on"><span class="i">💬</span>Trò chuyện</button>
+    <button data-v="tr"><span class="i">🌐</span>Dịch</button>
+    <button data-v="wr"><span class="i">✍️</span>Viết</button>
+    <div class="sp"></div>
+    <button data-v="set"><span class="i">⚙️</span>Cài đặt</button>
+  </nav>
+  <div class="main">
+    <div class="top">
+      <h1 id="title">Trò chuyện</h1>
+      <div class="sp"></div>
+      <select id="modelSel" title="Model trên máy chủ"></select>
+      <button class="sm" id="reload" title="Tải lại danh sách model">⟳</button>
+      <div class="conn" id="conn" title="Bấm để mở Cài đặt"><span class="dot" id="dot"></span><span id="connTxt">Chưa kết nối</span></div>
+    </div>
+
+    <!-- Trò chuyện -->
+    <section class="view on" id="v-chat">
+      <aside class="convs">
+        <div class="hd"><button class="pri" id="newConv">＋ Cuộc trò chuyện mới</button></div>
+        <div class="clist" id="clist"></div>
+      </aside>
+      <div class="chat">
+        <div class="log" id="log"><div class="wrap" id="logw"></div></div>
+        <div class="composer"><div class="wrap">
+          <div class="cbox">
+            <div class="files" id="pend"></div>
+            <textarea id="inp" rows="2" placeholder="Nhập câu hỏi… (Enter để gửi, Shift+Enter xuống dòng)"></textarea>
+            <div class="crow">
+              <button class="sm" id="attach" title="Đính kèm file: txt, md, pdf, docx, xlsx, pptx, csv…">📎 Đính kèm file</button>
+              <span class="hint" id="pendHint"></span>
+              <div class="sp"></div>
+              <button class="pri" id="send">Gửi</button>
+              <button class="danger" id="stopBtn" style="display:none">■ Dừng</button>
+            </div>
+          </div>
+        </div></div>
+      </div>
+    </section>
+
+    <!-- Dịch -->
+    <section class="view" id="v-tr"><div class="page"><div class="cols">
+      <div class="col">
+        <div class="bar"><span class="lbl">Văn bản gốc</span><div class="sp"></div>
+          <button class="sm" id="trFile">📎 Lấy chữ từ file</button><button class="sm" id="trClear">Xóa</button></div>
+        <textarea id="trIn" placeholder="Dán văn bản cần dịch vào đây…"></textarea>
+        <div class="bar">
+          <span class="lbl">Dịch sang</span>
+          <select id="trLang">
+            <option>Tiếng Việt</option><option>English</option><option>中文 (giản thể)</option><option>日本語</option>
+            <option>한국어</option><option>Français</option><option>Deutsch</option><option>Español</option><option>ไทย</option><option>Русский</option>
+          </select>
+          <select id="trStyle">
+            <option value="">Văn phong tự nhiên</option><option value="formal">Trang trọng</option>
+            <option value="tech">Kỹ thuật (giữ thuật ngữ)</option><option value="simple">Dễ hiểu</option>
+          </select>
+          <div class="sp"></div><span class="hint" id="trCount"></span>
+          <button class="pri" id="trGo">Dịch</button><button class="danger" id="trStop" style="display:none">■ Dừng</button>
+        </div>
+      </div>
+      <div class="col">
+        <div class="bar"><span class="lbl">Bản dịch</span><span class="hint" id="trProg"></span><div class="sp"></div>
+          <button class="sm" id="trCopy">Copy</button><button class="sm" id="trSave">Lưu file</button></div>
+        <div class="out plain" id="trOut"></div>
+      </div>
+    </div></div></section>
+
+    <!-- Viết & tóm tắt -->
+    <section class="view" id="v-wr"><div class="page"><div class="cols">
+      <div class="col">
+        <div class="bar"><span class="lbl">Văn bản</span><div class="sp"></div>
+          <button class="sm" id="wrFile">📎 Lấy chữ từ file</button><button class="sm" id="wrClear">Xóa</button></div>
+        <textarea id="wrIn" placeholder="Dán văn bản cần tóm tắt, viết lại, sửa lỗi…"></textarea>
+        <div class="presets" id="presets"></div>
+        <input id="wrCustom" placeholder="Hoặc tự gõ yêu cầu, ví dụ: viết lại thành bài đăng Facebook 150 chữ" style="display:none">
+        <div class="bar">
+          <span class="lbl">Ngôn ngữ kết quả</span>
+          <select id="wrLang"><option value="">Theo văn bản gốc</option><option>Tiếng Việt</option><option>English</option></select>
+          <div class="sp"></div><span class="hint" id="wrCount"></span>
+          <button class="pri" id="wrGo">Thực hiện</button><button class="danger" id="wrStop" style="display:none">■ Dừng</button>
+        </div>
+      </div>
+      <div class="col">
+        <div class="bar"><span class="lbl">Kết quả</span><span class="hint" id="wrProg"></span><div class="sp"></div>
+          <button class="sm" id="wrToChat">Hỏi tiếp trong Trò chuyện</button>
+          <button class="sm" id="wrCopy">Copy</button><button class="sm" id="wrSave">Lưu file</button></div>
+        <div class="out md" id="wrOut"></div>
+      </div>
+    </div></div></section>
+
+    <!-- Cài đặt -->
+    <section class="view" id="v-set"><div class="page">
+      <div class="card">
+        <h2>Kết nối máy chủ</h2>
+        <div class="field"><span class="lbl">Địa chỉ máy chủ</span>
+          <input id="sUrl" placeholder="https://abc-xyz.trycloudflare.com  hoặc  https://ai.congty.vn"></div>
+        <div class="field"><span class="lbl">Khóa API</span>
+          <input id="sKey" type="password" placeholder="aib_..." autocomplete="off"></div>
+        <div class="bar"><button class="pri" id="sSave">Kiểm tra và lưu</button>
+          <button class="sm" id="sShow">Hiện khóa</button><div class="sp"></div>
+          <button class="sm danger" id="sForget">Xóa khóa đã lưu</button></div>
+        <div class="res" id="sRes"></div>
+        <div class="mlist" id="sModels"></div>
+      </div>
+      <div class="card">
+        <h2>Tùy chọn</h2>
+        <label><input type="checkbox" id="sReason"> Hiện phần "suy nghĩ" của model (nếu model có)</label>
+      </div>
+      <div class="card">
+        <h2>Lấy địa chỉ và khóa ở đâu?</h2>
+        <ol class="steps">
+          <li>Trên máy chủ, mở AI Bench → tab <b>Máy chủ</b> → bật máy chủ.</li>
+          <li>Bấm <b>Bật đường hầm</b> để có địa chỉ Internet (hoặc dùng tên miền riêng đã cài).</li>
+          <li>Tạo một <b>khóa API</b> cho máy này và gửi khóa sang (khóa chỉ hiện một lần).</li>
+          <li>Dán địa chỉ và khóa vào đây, bấm <b>Kiểm tra và lưu</b>.</li>
+        </ol>
+        <p class="note">Khóa được mã hóa bằng tài khoản Windows của máy này và lưu tại %APPDATA%\AI Bench Client. Lịch sử trò chuyện chỉ lưu trên máy này.</p>
+        <p class="note" id="ver"></p>
+      </div>
+    </div></section>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let api = null, cfg = {}, models = [], model = "", connected = false;
+let convs = [], cur = null, pending = [], busy = null;
+const streams = {};
+const toast = (t, ms = 1800) => { const e = $("toast"); e.textContent = t; e.classList.add("on"); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove("on"), ms); };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const fmtN = n => Number(n).toLocaleString("vi-VN");
+
+// ---------- markdown ----------
+function inline(s) {
+  const codes = [];
+  s = s.replace(/`([^`\n]+)`/g, (_, c) => { codes.push(c); return "\u0000" + (codes.length - 1) + "\u0000"; });
+  s = esc(s);
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => `<a href="#" data-url="${u}">${t}</a>`);
+  s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, (_, p, u) => `${p}<a href="#" data-url="${u}">${u}</a>`);
+  s = s.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/__([^_]+)__/g, "<b>$1</b>");
+  s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<i>$2</i>").replace(/(^|[\s(])_([^_\n]+)_/g, "$1<i>$2</i>");
+  s = s.replace(/~~([^~]+)~~/g, "<s>$1</s>");
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[i])}</code>`);
+}
+const isList = l => /^\s*([-*+]|\d+[.)])\s+/.test(l);
+const isTableSep = l => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(l);
+const cells = l => l.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+function blocks(text) {
+  const L = text.split("\n"); let h = "", i = 0;
+  while (i < L.length) {
+    const l = L[i];
+    if (!l.trim()) { i++; continue; }
+    let m;
+    if ((m = l.match(/^(#{1,6})\s+(.*)/))) { const n = Math.min(m[1].length, 4); h += `<h${n}>${inline(m[2])}</h${n}>`; i++; continue; }
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(l)) { h += "<hr>"; i++; continue; }
+    if (l.includes("|") && i + 1 < L.length && isTableSep(L[i + 1])) {
+      const hd = cells(l); i += 2; let rows = "";
+      while (i < L.length && L[i].includes("|") && L[i].trim()) { rows += "<tr>" + cells(L[i]).map(c => `<td>${inline(c)}</td>`).join("") + "</tr>"; i++; }
+      h += `<table><tr>${hd.map(c => `<th>${inline(c)}</th>`).join("")}</tr>${rows}</table>`; continue;
+    }
+    if (/^\s*>/.test(l)) { const q = []; while (i < L.length && /^\s*>/.test(L[i])) q.push(L[i++].replace(/^\s*>\s?/, "")); h += `<blockquote>${blocks(q.join("\n"))}</blockquote>`; continue; }
+    if (isList(l)) {
+      const ol = /^\s*\d/.test(l); let items = [];
+      while (i < L.length && (isList(L[i]) || (L[i].trim() && /^\s{2,}/.test(L[i]) && items.length))) {
+        if (isList(L[i])) items.push(L[i].replace(/^\s*([-*+]|\d+[.)])\s+/, "")); else items[items.length - 1] += " " + L[i].trim();
+        i++;
+      }
+      h += `<${ol ? "ol" : "ul"}>${items.map(x => `<li>${inline(x)}</li>`).join("")}</${ol ? "ol" : "ul"}>`; continue;
+    }
+    const p = [];
+    while (i < L.length && L[i].trim() && !/^(#{1,6})\s/.test(L[i]) && !isList(L[i]) && !/^\s*>/.test(L[i]) && !(L[i].includes("|") && i + 1 < L.length && isTableSep(L[i + 1]))) p.push(L[i++]);
+    if (!p.length) { h += `<p>${inline(L[i++])}</p>`; continue; }
+    h += `<p>${p.map(inline).join("<br>")}</p>`;
+  }
+  return h;
+}
+function md(src) {
+  let h = "", last = 0, m; const re = /```([\w+-]*)[^\n]*\n?([\s\S]*?)(```|$)/g;
+  while ((m = re.exec(src))) {
+    h += blocks(src.slice(last, m.index)); last = re.lastIndex;
+    h += `<div class="code"><div class="codebar"><span>${esc(m[1] || "code")}</span><button data-copycode>Copy</button></div><pre><code>${esc(m[2].replace(/\n$/, ""))}</code></pre></div>`;
+    if (!m[3]) break;
+    if (m[0].length === 0) re.lastIndex++;
+  }
+  return h + blocks(src.slice(last));
+}
+
+// ---------- gọi máy chủ ----------
+window.onStream = (rid, kind, data) => { const s = streams[rid]; if (s) s(kind, data); };
+function stream(messages, onText, opts = {}) {
+  const rid = uid(); let text = "", reasoning = "";
+  const p = new Promise(resolve => {
+    streams[rid] = (kind, data) => {
+      if (kind === "delta") { text += data; onText(text, reasoning); }
+      else if (kind === "reasoning") { reasoning += data; onText(text, reasoning); }
+      else { delete streams[rid]; resolve(kind === "done" ? {text, reasoning, stats: data} : {text, reasoning, error: data}); }
+    };
+  });
+  api.chat(rid, model, messages, opts);
+  return {rid, p};
+}
+function needModel() {
+  if (!connected) { toast("Chưa kết nối máy chủ — vào Cài đặt"); setView("set"); return false; }
+  if (!model) { toast("Chưa chọn model"); return false; }
+  return true;
+}
+const statsTxt = s => !s ? "" : [s.seconds != null ? `⏱ ${s.seconds} s` : "", s.tps ? `${s.tps} token/s` : "", s.usage ? `${fmtN(s.usage.completion_tokens || 0)} token` : "", s.stopped ? "đã dừng" : ""].filter(Boolean).join(" · ");
+
+// ---------- kết nối & model ----------
+function setConn(state, txt) { $("dot").className = "dot " + state; $("connTxt").textContent = txt; }
+function paintModels() {
+  const sel = $("modelSel"), list = models.filter(m => !/embed/i.test(m.id));
+  sel.innerHTML = list.length ? list.map(m => `<option value="${esc(m.id)}">${m.id.startsWith("cloud:") ? "☁ " + esc(m.id.split(":").slice(2).join(":")) + " (cloud)" : esc(m.id)}</option>`).join("") : `<option value="">(không có model)</option>`;
+  if (!list.find(m => m.id === model)) model = (list.find(m => m.id === cfg.model) || list[0] || {}).id || "";
+  sel.value = model;
+}
+async function refresh(quiet) {
+  if (!cfg.url || !cfg.has_key) { connected = false; setConn("", "Chưa cài đặt kết nối"); models = []; paintModels(); return false; }
+  setConn("wait", "Đang kết nối…");
+  const r = await api.models();
+  connected = r.ok;
+  if (r.ok) { models = r.models; setConn("ok", `${r.server || "Máy chủ"} · ${models.filter(m => !/embed/i.test(m.id)).length} model`); }
+  else { setConn("bad", "Mất kết nối"); if (!quiet) toast(r.error, 4000); }
+  paintModels(); paintSend();
+  return r;
+}
+
+// ---------- điều hướng ----------
+const TITLES = {chat: "Trò chuyện", tr: "Dịch văn bản", wr: "Viết & tóm tắt", set: "Cài đặt"};
+function setView(v) {
+  document.querySelectorAll(".rail button[data-v]").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+  document.querySelectorAll(".view").forEach(s => s.classList.toggle("on", s.id === "v-" + v));
+  $("title").textContent = TITLES[v];
+  if (v === "chat") $("inp").focus();
+}
+document.querySelectorAll(".rail button[data-v]").forEach(b => b.onclick = () => setView(b.dataset.v));
+$("conn").onclick = () => setView("set");
+$("reload").onclick = () => refresh();
+$("modelSel").onchange = e => { model = e.target.value; api.set_pref("model", model); };
+
+// click chung: link ra trình duyệt, copy khối code
+document.addEventListener("click", e => {
+  const a = e.target.closest("a");
+  if (a) { e.preventDefault(); if (a.dataset.url) api.open_url(a.dataset.url); return; }
+  const c = e.target.closest("[data-copycode]");
+  if (c) { api.copy(c.closest(".code").querySelector("code").textContent); toast("Đã copy"); }
+});
+
+// ---------- trò chuyện ----------
+const conv = () => convs.find(c => c.id === cur);
+const saveHist = () => api.history_save(convs);
+function paintConvs() {
+  $("clist").innerHTML = convs.map(c => `<div class="citem ${c.id === cur ? "on" : ""}" data-id="${c.id}"><span class="t">${esc(c.title || "Cuộc trò chuyện mới")}</span><button class="x" data-del="${c.id}" title="Xóa">✕</button></div>`).join("") || `<div class="hint" style="padding:8px 10px">Chưa có cuộc trò chuyện</div>`;
+}
+$("clist").onclick = e => {
+  const d = e.target.closest("[data-del]");
+  if (d) { if (busy) return; if (!confirm("Xóa cuộc trò chuyện này?")) return; convs = convs.filter(c => c.id !== d.dataset.del); if (cur === d.dataset.del) cur = convs[0]?.id || null; saveHist(); paintConvs(); paintLog(); return; }
+  const it = e.target.closest(".citem");
+  if (it && !busy) { cur = it.dataset.id; paintConvs(); paintLog(); }
+};
+$("newConv").onclick = () => { if (busy) return; cur = null; paintConvs(); paintLog(); $("inp").focus(); };
+
+function msgHtml(m, i) {
+  if (m.role === "user") {
+    const f = (m.files || []).length ? `<div class="files">${m.files.map(x => `<span class="chip">📄 ${esc(x.name)}</span>`).join("")}</div>` : "";
+    return `<div class="msg user"><div class="bub">${f}${esc(m.content)}</div></div>`;
+  }
+  let b = "";
+  if (m.reasoning && cfg.show_reasoning) b += `<details class="rs"${m.content ? "" : " open"}><summary>Suy nghĩ của model</summary><pre>${esc(m.reasoning)}</pre></details>`;
+  else if (m.reasoning && !m.content && m.live) b += `<div class="think">💭 Model đang suy nghĩ…</div>`;
+  if (m.content) b += `<div class="md">${md(m.content)}</div>`;
+  else if (m.live && !m.reasoning) b += `<div class="think">Đang chờ máy chủ…</div>`;
+  if (m.error) b += `<div class="err">⚠ ${esc(m.error)}</div>`;
+  const meta = m.live ? "" : `<div class="meta"><span>${esc(statsTxt(m.stats))}</span>${m.content ? `<button data-copy="${i}">Copy</button>` : ""}${i === conv()?.msgs.length - 1 ? `<button data-retry="${i}">↻ Trả lời lại</button>` : ""}</div>`;
+  return `<div class="msg bot"><div class="bub">${b}${meta}</div></div>`;
+}
+function paintLog() {
+  const c = conv(), w = $("logw");
+  if (!c || !c.msgs.length) {
+    w.innerHTML = `<div class="empty"><div class="big">Hỏi gì cũng được</div>Chọn model ở góc trên, gõ câu hỏi hoặc đính kèm file (PDF, Word, Excel, PowerPoint, txt…) để hỏi về nội dung.</div>`;
+  } else w.innerHTML = c.msgs.map(msgHtml).join("");
+  $("log").scrollTop = $("log").scrollHeight;
+}
+function paintLast() {
+  const c = conv(), log = $("log"), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 120;
+  const nodes = $("logw").querySelectorAll(".msg"), i = c.msgs.length - 1;
+  const tmp = document.createElement("div"); tmp.innerHTML = msgHtml(c.msgs[i], i);
+  if (nodes[i]) nodes[i].replaceWith(tmp.firstChild); else $("logw").appendChild(tmp.firstChild);
+  if (atEnd) log.scrollTop = log.scrollHeight;
+}
+$("logw").onclick = e => {
+  const cp = e.target.closest("[data-copy]"), rt = e.target.closest("[data-retry]");
+  if (cp) { api.copy(conv().msgs[+cp.dataset.copy].content); toast("Đã copy"); }
+  if (rt && !busy) { conv().msgs.pop(); answer(); }
+};
+function paintPend() {
+  $("pend").innerHTML = pending.map((f, i) => `<span class="chip ${f.error ? "err" : ""}" title="${esc(f.error || f.note || "")}">📄 ${esc(f.name)} <small>${f.error ? esc(f.error) : fmtN(f.chars) + " ký tự"}</small><span class="x" data-rm="${i}">✕</span></span>`).join("");
+  const note = pending.find(f => f.note && !f.error);
+  $("pendHint").textContent = note ? "⚠ " + note.note : "";
+}
+$("pend").onclick = e => { const x = e.target.closest("[data-rm]"); if (x) { pending.splice(+x.dataset.rm, 1); paintPend(); } };
+$("attach").onclick = async () => { const fs = await api.pick_files(true); for (const f of fs) { pending.push(f); if (f.error) toast(`${f.name}: ${f.error}`, 3500); } paintPend(); };
+function paintSend() {
+  $("send").style.display = busy ? "none" : ""; $("stopBtn").style.display = busy ? "" : "none";
+  ["trGo", "wrGo"].forEach(id => $(id).disabled = !!busy);
+}
+const inp = $("inp");
+inp.addEventListener("input", () => { inp.style.height = "auto"; inp.style.height = Math.min(inp.scrollHeight, 240) + "px"; });
+inp.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+$("send").onclick = () => send();
+$("stopBtn").onclick = () => busy && api.stop(busy);
+
+const SYS = "Bạn là trợ lý AI hữu ích. Trả lời bằng ngôn ngữ người dùng đang dùng (mặc định tiếng Việt), rõ ràng, chính xác; dùng Markdown khi cần (danh sách, bảng, khối code). Khi người dùng gửi kèm tài liệu, dựa vào nội dung tài liệu để trả lời và nói rõ nếu tài liệu không có thông tin.";
+function apiMessages(c) {
+  const out = [{role: "system", content: SYS}];
+  for (const m of c.msgs) {
+    if (m.role === "user") {
+      let t = m.content;
+      for (const f of m.files || []) t += `\n\n--- Tài liệu đính kèm: ${f.name} ---\n${f.text}\n--- Hết tài liệu ${f.name} ---`;
+      out.push({role: "user", content: t});
+    } else if (m.content) out.push({role: "assistant", content: m.content});
+  }
+  return out;
+}
+function send() {
+  const text = inp.value.trim(), files = pending.filter(f => !f.error);
+  if (busy || (!text && !files.length) || !needModel()) return;
+  let c = conv();
+  if (!c) { c = {id: uid(), title: "", created: Date.now(), msgs: []}; convs.unshift(c); cur = c.id; }
+  c.msgs.push({role: "user", content: text || "Tóm tắt nội dung tài liệu đính kèm.", files: files.map(f => ({name: f.name, chars: f.chars, text: f.text}))});
+  if (!c.title) c.title = (text || files[0].name).slice(0, 60);
+  inp.value = ""; inp.style.height = "auto"; pending = []; paintPend();
+  convs = [c, ...convs.filter(x => x !== c)];
+  paintConvs(); paintLog(); answer();
+}
+async function answer() {
+  const c = conv(), m = {role: "assistant", content: "", live: true, model};
+  const msgs = apiMessages(c); c.msgs.push(m); paintLast();
+  const s = stream(msgs, (t, r) => { m.content = t; m.reasoning = r; paintLast(); });
+  busy = s.rid; paintSend();
+  const r = await s.p;
+  m.live = false; m.content = r.text; m.reasoning = r.reasoning; m.stats = r.stats; m.error = r.error;
+  if (r.error && !r.text) m.content = "";
+  busy = null; paintSend(); paintLast(); c.updated = Date.now(); saveHist();
+  if (r.error && /kết nối|Mất|đường hầm|không phản hồi/i.test(r.error)) refresh(true);
+}
+
+// ---------- dịch ----------
+function chunks(text, size = 2800) {
+  const paras = text.split(/(\n\s*\n)/), out = []; let cur = "";
+  for (const p of paras) {
+    if ((cur + p).length > size && cur.trim()) { out.push(cur); cur = ""; }
+    if (p.length > size) { // đoạn quá dài: cắt theo câu
+      for (const s of p.split(/(?<=[.!?。！？])\s+/)) { if ((cur + s).length > size && cur.trim()) { out.push(cur); cur = ""; } cur += s + " "; }
+    } else cur += p;
+  }
+  if (cur.trim()) out.push(cur);
+  return out;
+}
+const STYLE = {formal: " Dùng văn phong trang trọng.", tech: " Giữ nguyên thuật ngữ kỹ thuật, tên riêng, mã, số liệu.", simple: " Dùng câu ngắn, dễ hiểu."};
+let trRun = null;
+$("trIn").oninput = () => $("trCount").textContent = $("trIn").value.length ? fmtN($("trIn").value.length) + " ký tự" : "";
+$("trClear").onclick = () => { $("trIn").value = ""; $("trOut").textContent = ""; $("trIn").oninput(); };
+$("trFile").onclick = () => fileInto("trIn");
+$("wrFile").onclick = () => fileInto("wrIn");
+async function fileInto(id) {
+  const fs = await api.pick_files(false); const f = fs[0]; if (!f) return;
+  if (f.error) return toast(`${f.name}: ${f.error}`, 3500);
+  $(id).value = f.text; $(id).oninput && $(id).oninput(); if (f.note) toast(f.note, 3500);
+}
+$("trGo").onclick = async () => {
+  const text = $("trIn").value.trim(); if (!text || busy || !needModel()) return;
+  const lang = $("trLang").value, parts = chunks(text), done = [];
+  const sys = `Bạn là biên dịch viên chuyên nghiệp. Dịch văn bản người dùng gửi sang ${lang}. Chỉ trả về bản dịch, giữ nguyên định dạng (xuống dòng, danh sách, Markdown, số liệu), không giải thích, không thêm lời mở đầu.${STYLE[$("trStyle").value] || ""}`;
+  trRun = {stop: false}; const run = trRun;
+  $("trStop").style.display = ""; $("trGo").style.display = "none"; $("trOut").textContent = "";
+  const t0 = Date.now(); let err = "";
+  for (let i = 0; i < parts.length && !run.stop; i++) {
+    $("trProg").textContent = parts.length > 1 ? `Đoạn ${i + 1}/${parts.length}` : "Đang dịch…";
+    const s = stream([{role: "system", content: sys}, {role: "user", content: parts[i]}], t => { $("trOut").textContent = [...done, t].join("\n\n"); }, {temperature: 0.2});
+    busy = s.rid; paintSend(); run.rid = s.rid;
+    const r = await s.p;
+    done.push(r.text.trim()); $("trOut").textContent = done.join("\n\n");
+    if (r.error) { err = r.error; break; }
+    if (r.stats && r.stats.stopped) break;
+  }
+  busy = null; paintSend(); $("trStop").style.display = "none"; $("trGo").style.display = "";
+  $("trProg").textContent = err ? "⚠ " + err : run.stop ? "Đã dừng" : `Xong trong ${((Date.now() - t0) / 1000).toFixed(1)} s`;
+};
+$("trStop").onclick = () => { if (trRun) { trRun.stop = true; trRun.rid && api.stop(trRun.rid); } };
+$("trCopy").onclick = () => { api.copy($("trOut").textContent); toast("Đã copy"); };
+$("trSave").onclick = () => $("trOut").textContent && api.save_text("ban-dich.txt", $("trOut").textContent);
+
+// ---------- viết & tóm tắt ----------
+const PRESETS = [
+  ["Tóm tắt ngắn", "Tóm tắt văn bản dưới đây trong 3–5 câu, giữ các số liệu và kết luận quan trọng."],
+  ["Liệt kê ý chính", "Liệt kê các ý chính của văn bản dưới đây dưới dạng gạch đầu dòng, ngắn gọn."],
+  ["Viết lại trang trọng", "Viết lại văn bản dưới đây với văn phong trang trọng, chuyên nghiệp, giữ nguyên ý."],
+  ["Viết lại dễ hiểu", "Viết lại văn bản dưới đây cho dễ hiểu với người không chuyên, câu ngắn gọn, giữ nguyên ý."],
+  ["Sửa chính tả, ngữ pháp", "Sửa lỗi chính tả, ngữ pháp, dấu câu của văn bản dưới đây. Giữ nguyên ý và văn phong. Chỉ trả về văn bản đã sửa."],
+  ["Soạn email trả lời", "Soạn một email trả lời lịch sự, chuyên nghiệp cho nội dung dưới đây."],
+  ["Rút gọn một nửa", "Viết lại văn bản dưới đây ngắn còn khoảng một nửa, giữ ý quan trọng."],
+  ["Tự gõ yêu cầu…", ""],
+];
+let preset = 0, wrRun = null;
+$("presets").innerHTML = PRESETS.map((p, i) => `<button class="sm ${i ? "" : "on"}" data-p="${i}">${p[0]}</button>`).join("");
+$("presets").onclick = e => {
+  const b = e.target.closest("[data-p]"); if (!b) return; preset = +b.dataset.p;
+  $("presets").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+  $("wrCustom").style.display = PRESETS[preset][1] ? "none" : ""; if (!PRESETS[preset][1]) $("wrCustom").focus();
+};
+$("wrIn").oninput = () => $("wrCount").textContent = $("wrIn").value.length ? fmtN($("wrIn").value.length) + " ký tự" : "";
+$("wrClear").onclick = () => { $("wrIn").value = ""; $("wrOut").innerHTML = ""; $("wrIn").oninput(); };
+$("wrGo").onclick = async () => {
+  const text = $("wrIn").value.trim(), ins = PRESETS[preset][1] || $("wrCustom").value.trim();
+  if (!text) return toast("Chưa có văn bản");
+  if (!ins) return toast("Gõ yêu cầu vào ô bên dưới các nút");
+  if (busy || !needModel()) return;
+  const lang = $("wrLang").value;
+  const sys = "Bạn là trợ lý biên tập chuyên nghiệp. Làm đúng yêu cầu, không thêm lời mở đầu hay giải thích thừa." + (lang ? ` Viết kết quả bằng ${lang}.` : " Viết kết quả bằng cùng ngôn ngữ với văn bản gốc.");
+  const msgs = [{role: "system", content: sys}, {role: "user", content: `${ins}\n\nVăn bản:\n"""\n${text}\n"""`}];
+  wrRun = {text, ins}; $("wrStop").style.display = ""; $("wrGo").style.display = "none"; $("wrProg").textContent = "Đang xử lý…";
+  const s = stream(msgs, t => { $("wrOut").innerHTML = md(t); }, {temperature: 0.4});
+  busy = s.rid; paintSend(); wrRun.rid = s.rid;
+  const r = await s.p; wrRun.out = r.text;
+  busy = null; paintSend(); $("wrStop").style.display = "none"; $("wrGo").style.display = "";
+  $("wrOut").innerHTML = md(r.text) + (r.error ? `<div class="err">⚠ ${esc(r.error)}</div>` : "");
+  $("wrProg").textContent = r.error ? "" : statsTxt(r.stats);
+};
+$("wrStop").onclick = () => wrRun && wrRun.rid && api.stop(wrRun.rid);
+$("wrCopy").onclick = () => { if (wrRun?.out) { api.copy(wrRun.out); toast("Đã copy"); } };
+$("wrSave").onclick = () => wrRun?.out && api.save_text("ket-qua.md", wrRun.out);
+$("wrToChat").onclick = () => {
+  if (!wrRun?.out || busy) return;
+  const c = {id: uid(), title: PRESETS[preset][0] + ": " + wrRun.text.slice(0, 40), created: Date.now(), msgs: [
+    {role: "user", content: wrRun.ins, files: [{name: "văn bản.txt", chars: wrRun.text.length, text: wrRun.text}]},
+    {role: "assistant", content: wrRun.out}]};
+  convs.unshift(c); cur = c.id; saveHist(); paintConvs(); paintLog(); setView("chat");
+};
+
+// ---------- cài đặt ----------
+function paintSettings() {
+  $("sUrl").value = cfg.url || "";
+  $("sKey").value = ""; $("sKey").placeholder = cfg.has_key ? `Đã lưu khóa …${cfg.key_hint} (để trống nếu giữ nguyên)` : "aib_...";
+  $("sReason").checked = !!cfg.show_reasoning;
+  $("ver").textContent = `AI Bench Client ${cfg.version || ""}`;
+}
+$("sShow").onclick = () => { const k = $("sKey"); k.type = k.type === "password" ? "text" : "password"; };
+$("sSave").onclick = async () => {
+  $("sRes").className = "res"; $("sRes").textContent = "Đang kiểm tra…"; $("sModels").innerHTML = ""; $("sSave").disabled = true;
+  const r = await api.save_config($("sUrl").value, $("sKey").value);
+  $("sSave").disabled = false;
+  if (r.ok) {
+    cfg = await api.get_config(); paintSettings();
+    const list = r.models.filter(m => !/embed/i.test(m.id));
+    $("sRes").className = "res ok"; $("sRes").textContent = `✓ Đã kết nối ${r.server || "máy chủ"} — ${list.length} model dùng được. Đã lưu.`;
+    $("sModels").innerHTML = list.map(m => `<span class="chip">${esc(m.id)}</span>`).join("");
+    await refresh(true);
+  } else { $("sRes").className = "res bad"; $("sRes").textContent = "✗ " + r.error; if (r.url) $("sUrl").value = r.url; }
+};
+$("sForget").onclick = async () => { if (!confirm("Xóa khóa API đã lưu trên máy này?")) return; await api.forget(); cfg = await api.get_config(); paintSettings(); refresh(true); };
+$("sReason").onchange = e => { cfg.show_reasoning = e.target.checked; api.set_pref("show_reasoning", cfg.show_reasoning); paintLog(); };
+
+// ---------- khởi động ----------
+window.addEventListener("pywebviewready", async () => {
+  api = window.pywebview.api;
+  cfg = await api.get_config();
+  model = cfg.model || "";
+  convs = await api.history_load();
+  cur = convs[0]?.id || null;
+  paintSettings(); paintConvs(); paintLog(); paintSend();
+  if (!cfg.url || !cfg.has_key) setView("set");
+  else await refresh(true);
+  setInterval(() => { if (!busy) refresh(true); }, 120000);
+});
+</script>
+</body>
+</html>

@@ -396,6 +396,8 @@ print(r.choices[0].message.content)
 
 Mã nguồn: `aibench/gateway.py`.
 
+**App cho máy con (không cần lập trình):** thư mục [`client/`](client/README.md) có app Windows `AI Bench Client.exe` gồm trò chuyện, đính kèm file để hỏi, dịch, viết và tóm tắt. Máy con chỉ cần dán địa chỉ và khóa. App dùng được cho cả máy chủ x86 và ARM. Build bằng `powershell -ExecutionPolicy Bypass -File client\build.ps1`.
+
 ## Cấu trúc
 
 ```

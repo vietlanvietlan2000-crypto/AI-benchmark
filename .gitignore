@@ -36,3 +36,8 @@ tools/
 # Máy chủ cho máy con: khóa API (mã băm), token Cloudflare Tunnel, nhật ký yêu cầu
 gateway.json
 gateway_log.jsonl
+
+# App may con: moi truong va ban build
+client/.venv/
+client/build/
+client/dist/
